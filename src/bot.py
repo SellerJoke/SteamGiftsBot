@@ -118,20 +118,18 @@ class Bot:
             if giveaway.package_id is not None and giveaway.package is None
         }
         # 用上述package_ids从数据库查询package信息
-        # noinspection DuplicatedCode
-        queried_packages: list[SteamPackage] = base_db_io\
-            .list_by_ids(SteamPackage, tuple(info.id for info in querying_package_infos))
-        queried_fresh_packages: list[SteamPackage] = [pkg for pkg in queried_packages if pkg.fresh]
+        queried_packages: list[SteamPackage] = base_db_io.list_by_ids(SteamPackage, (info.id for info in querying_package_infos))
+        queried_fresh_package_infos: set[IdName] = {to_id_name(pkg) for pkg in queried_packages if pkg.fresh}
         # 获取giveaways中过期的package_infos
         # noinspection PyTypeChecker
         outdated_giveaway_package_infos: set[IdName] = {
             to_id_name(pkg) for giveaway in giveaways if (pkg := giveaway.package) is not None and not pkg.fresh
         }
         # 用待查询package加上过期的package减去已从数据库中查询到的package，得到需要从Steam网站获取的package_info
-        fetching_package_infos: set[IdName] = (querying_package_infos | outdated_giveaway_package_infos) - \
-                                              {to_id_name(package) for package in queried_fresh_packages}
+        fetching_package_infos: set[IdName] = (querying_package_infos | outdated_giveaway_package_infos) - queried_fresh_package_infos
         # 从Steam网站获取package信息
         fetched_packages: list[SteamPackage] = self._steam_client.fetch_steam_packages(fetching_package_infos)
+        all_fresh_packages: list[SteamPackage] = Bot._merge_entities(queried_packages, fetched_packages)
         # 从fetched_packages中提取要查询的app信息
         querying_pkg_app_infos: set[IdName] = {app_info for pkg in fetched_packages for app_info in pkg.app_infos}
         # 从giveaways中提取要查询的app信息
@@ -142,10 +140,8 @@ class Bot:
         }
         # 合并querying_pkg_app_infos和querying_giveaway_app_infos，得到需要从数据库或Steam网站获取的app信息
         querying_app_infos: set[IdName] = querying_pkg_app_infos | querying_giveaway_app_infos
-        # 用上述app_ids从数据库查询app信息
-        # noinspection DuplicatedCode
-        queried_apps: list[SteamApp] = base_db_io.list_by_ids(SteamApp, tuple(info.id for info in querying_app_infos))
-        queried_fresh_apps: list[SteamApp] = [app for app in queried_apps if app.fresh]
+        # 用上述app_infos从数据库查询app信息
+        queried_apps: list[SteamApp] = base_db_io.list_by_ids(SteamApp, (info.id for info in querying_app_infos))
         # 从giveaways中提取过期的app_infos
         # noinspection PyTypeChecker
         outdated_giveaway_app_infos: set[IdName] = {
@@ -163,17 +159,19 @@ class Bot:
             for pkg in queried_packages
             for app in pkg.apps if not app.fresh
         }
+        queried_fresh_app_infos: set[IdName] = {to_id_name(app) for app in queried_apps if app.fresh}
         # 合并querying_app_infos、outdated_giveaway_app_infos、outdated_giveaway_pkg_app_infos、outdated_pkg_app_infos，
         # 移除未过期的，剩下的就是过期的或未查询到的app_info
         fetching_app_infos: set[IdName] = (querying_app_infos | outdated_giveaway_app_infos |
                                            outdated_giveaway_pkg_app_infos | outdated_pkg_app_infos) - \
-                                          {to_id_name(app) for app in queried_fresh_apps}
+                                          queried_fresh_app_infos
         # 从Steam网站获取app信息
         if len(fetching_app_infos) > 5:
             CONSOLE.log(f"正在获取游戏评价信息{'，请稍等' if len(fetching_app_infos) > 30 else ''}...")
         fetched_apps: list[SteamApp] = self._steam_client.fetch_steam_apps(fetching_app_infos)
+        all_fresh_apps: list[SteamApp] = Bot._merge_entities(queried_apps, fetched_apps)
         # 合并从数据库和Steam网站获取的package和app，使用合并后的package和app信息组装giveaways
-        Bot._assemble(giveaways, queried_fresh_packages + fetched_packages, queried_fresh_apps + fetched_apps)
+        Bot._assemble(giveaways, all_fresh_packages, all_fresh_apps)
         Bot._save_fetched_packages_and_apps(fetched_packages, fetched_apps)
         return giveaways
 
@@ -205,9 +203,9 @@ class Bot:
                 if package is None:
                     logger.error(f"未能装配Giveaway，找不到id为{giveaway.package_id}的package")
                     continue
-                self_apps: dict[int, SteamApp] = {app.id: app for app in package.apps}
+                original_apps: dict[int, SteamApp] = {app.id: app for app in package.apps}
                 package.apps = [app for app_info in package.app_infos
-                                if (app := (apps.get(app_info.id) or self_apps.get(app_info.id))) is not None]
+                                if (app := (apps.get(app_info.id) or original_apps.get(app_info.id))) is not None]
                 giveaway.package = package
             elif giveaway.app_id is not None and (giveaway.app is None or not giveaway.app.fresh):
                 app: SteamApp | None = apps.get(giveaway.app_id)
