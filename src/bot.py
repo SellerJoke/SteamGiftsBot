@@ -372,9 +372,9 @@ class Bot:
     @staticmethod
     def _create_table() -> Table:
         """初始化要打印的赠送表。"""
-        table = Table(title="赠送统计", box=box.SIMPLE)
+        table = Table(box=box.SIMPLE)
         table.add_column("ID", width=8)
-        table.add_column("游戏名称", max_width=30, justify="left", overflow="fold")
+        table.add_column("游戏名称", max_width=30, justify="left", overflow="ellipsis")
         table.add_column("Wilson score", width=12, justify="right")
         table.add_column("获奖概率", width=9, justify="right")
         table.add_column("评级", max_width=8, justify="right")
