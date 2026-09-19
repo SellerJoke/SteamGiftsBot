@@ -11,48 +11,47 @@ from src.util.file import create_file_if_not_exists
 class StatusIO:
     """读写应用状态的类"""
     __STATUS_PATH: Path = ROOT_DIR / "resources/persistence/status.dill"
-    _DEFAULT_STATUS: Status = Status(points=None, points_update_timestamp=None, xsrf_token=None)
-    _status: Status = None
+    _DEFAULT_STATUS: Status = Status(username=None, points=0, points_update_timestamp=int(time.time()), xsrf_token=None)
+    __status: Status = None
 
     @classmethod
-    def load(cls):
-        """加载状态"""
+    def load(cls) -> Status:
+        """读取状态"""
+        if cls.__status is None:
+            cls.__load()
+        assert cls.__status is not None
+        return cls.__status
+
+    @classmethod
+    def save(cls, status: Status):
+        """保存状态"""
+        if cls.__status is None:
+            cls.__load()
+        assert cls.__status is not None
+        for key, value in status.items():
+            # noinspection PyTypedDict
+            if cls.__status.get(key) != value:
+                cls.__status = status
+                cls.__save()
+                return
+
+    @classmethod
+    def __load(cls):
+        """加载状态到内存"""
         if not cls.__STATUS_PATH.is_file():
-            cls._status = cls._DEFAULT_STATUS
+            cls.__status = cls._DEFAULT_STATUS
         else:
             with open(cls.__STATUS_PATH, "rb") as f:
-                cls._status = dill.load(f)
-        return cls._status
-
-    @classmethod
-    def save_xsrf_token(cls, xsrf_token: str):
-        """保存xsrf_token"""
-        if cls._status is None:
-            raise Exception("保存xsrf_token前必须先加载状态")
-        if cls._status["xsrf_token"] != xsrf_token:
-            cls._status["xsrf_token"] = xsrf_token
-            cls.__save()
-
-    @classmethod
-    def save_points(cls, points: int, points_update_timestamp: int | None = None):
-        """保存点数"""
-        if cls._status is None:
-            raise Exception("保存点数前必须先加载状态")
-        if points_update_timestamp is None:
-            points_update_timestamp = int(time.time())
-        if cls._status["points_update_timestamp"] != points_update_timestamp:
-            cls._status["points"] = points
-            cls._status["points_update_timestamp"] = points_update_timestamp
-            cls.__save()
+                cls.__status = dill.load(f)
 
     @classmethod
     def __save(cls):
-        """保存状态"""
-        if cls._status is None:
+        """保存内存中的状态到文件"""
+        if cls.__status is None:
             raise Exception("保存状态前必须先加载状态")
         create_file_if_not_exists(cls.__STATUS_PATH)
         with open(cls.__STATUS_PATH, "wb") as f:
-            dill.dump(cls._status, f)
+            dill.dump(cls.__status, f)
 
 
 if __name__ == "__main__":

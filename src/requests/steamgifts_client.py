@@ -7,7 +7,6 @@ from bs4 import BeautifulSoup, Tag
 from httpx import Response
 
 from src.object.persistent.giveaway import Giveaway
-from src.object.persistent.status import Status
 # noinspection PyUnusedImports
 from src.object.persistent.steam_app import SteamApp
 # noinspection PyUnusedImports
@@ -28,9 +27,11 @@ class SteamGiftsClient:
     _STEAMGIFTS_HOMEPAGE_URL = "https://www.steamgifts.com/"
     _GIVEAWAY_LIST_URL = "https://www.steamgifts.com/giveaways/search"
     _INSERT_DELETE_ENTRY_URL = "https://www.steamgifts.com/ajax.php"
-    _LOGIN_SELECTOR = "html > body > header > nav > div.nav__right-container > div.nav__button-container > a.nav__sits"
-    _POINTS_SELECTOR = "html > body > header > nav > div.nav__right-container > div.nav__button-container > a.nav__button.nav__button--is-dropdown > span.nav__points"
-    _XSRF_SELECTOR = "html > body > div.popup.popup--hide-games > form > input[name='xsrf_token']"
+    _USERNAME_SELECTOR = "div.nav__button-container.nav__button-container--notification > a.nav__avatar-outer-wrap"
+    _NOT_LOGIN_SELECTOR = "div.nav__right-container > div.nav__button-container > a.nav__sits"
+    _POINTS_SELECTOR = "div.nav__right-container > div.nav__button-container > a.nav__button.nav__button--is-dropdown" \
+                       " > span.nav__points"
+    _XSRF_SELECTOR = "div.popup.popup--hide-games > form > input[name='xsrf_token']"
 
     def __init__(self):
         """
@@ -44,13 +45,13 @@ class SteamGiftsClient:
         if SteamGiftsClient.LOGGER is None:
             SteamGiftsClient.LOGGER = logging.getLogger(__name__).getChild(SteamGiftsClient.__name__)
         self._client: NonBrowserClient = NON_BROWSER_CLIENT
-        self._points: int = 0
-        self._points_update_timestamp: int = int(time.time())
-        self._xsrf_token: str | None = None
+        self._status = StatusIO.load()
         self._index_soup: BeautifulSoup | None = None
         self._load_config_session_id()
-        self._load_status()
-        self.update_status()
+        if self.login_status:
+            self._extract_status()
+        else:
+            self.update_status()
         self.save_status()
 
     def __enter__(self):
@@ -107,7 +108,7 @@ class SteamGiftsClient:
         logger: logging.Logger = SteamGiftsClient.LOGGER.getChild(self.toggle_entered_in_giveaway_details.__name__)
         name_url = f"<{giveaway.name}> [{giveaway.link}]"
         inserting: bool = not giveaway.entered    # 是否参加赠送的标识：如果未参加赠送，就参加，如果已参加赠送，就退出
-        form_data = {"xsrf_token": self._xsrf_token, "do": "entry_insert" if inserting else "entry_delete",
+        form_data = {"xsrf_token": self._status['xsrf_token'], "do": "entry_insert" if inserting else "entry_delete",
                      "code": giveaway.code}
         response = self._client.post(SteamGiftsClient._INSERT_DELETE_ENTRY_URL, data=form_data,
                                      headers={"Referer": giveaway.link})
@@ -122,7 +123,7 @@ class SteamGiftsClient:
         logger: logging.Logger = SteamGiftsClient.LOGGER.getChild(self.toggle_entered_in_homepage.__name__)
         name_url = f"<{giveaway.name}> [{giveaway.link}]"
         inserting = not giveaway.entered    # 是否参加赠送的标识：如果未参加赠送，就参加，如果已参加赠送，就退出
-        form_data = {"xsrf_token": self._xsrf_token, "do": "entry_insert" if inserting else "entry_delete",
+        form_data = {"xsrf_token": self._status['xsrf_token'], "do": "entry_insert" if inserting else "entry_delete",
                      "code": giveaway.code}
         response = self._client.post(SteamGiftsClient._INSERT_DELETE_ENTRY_URL, data=form_data, multipart=True)
         return self._handle_response(inserting, giveaway, name_url, response, logger)
@@ -225,22 +226,13 @@ class SteamGiftsClient:
             self._client.set_cookie("PHPSESSID", phpsessid, domain=".www.steamgifts.com", path="/")
             if not self._fetch_login_status():
                 logger.error(f'{ConfigIO.CONFIG_PATH}中配置的PHPSESSID: "{phpsessid}"无效')
+                self._index_soup = None
                 if old_phpsessid:
                     self._client.set_cookie("PHPSESSID", old_phpsessid, domain=".www.steamgifts.com", path="/")
 
-    def _load_status(self):
-        """从本地文件中读取用户状态，包括积分和xsrf token"""
-        status: Status = StatusIO.load()
-        self._points = points if (points := status.get("points")) is not None else 0
-        self._points_update_timestamp = points_update_timestamp if \
-            (points_update_timestamp := status.get("points_update_timestamp")) else int(time.time())
-        self._xsrf_token = status.get("xsrf_token")
-
     def save_status(self):
-        if self._xsrf_token is None:
-            raise Exception("xsrf_token为空，无法保存状态")
-        StatusIO.save_points(self._points, self._points_update_timestamp)
-        StatusIO.save_xsrf_token(self._xsrf_token)
+        """保存用户状态，包括用户名、积分和xsrf token"""
+        StatusIO.save(self._status)
 
     def update_status(self):
         """更新用户状态，包括积分和xsrf token"""
@@ -268,7 +260,7 @@ class SteamGiftsClient:
 
     @property
     def login_status(self) -> bool:
-        return self._index_soup is not None and self._index_soup.select_one(SteamGiftsClient._LOGIN_SELECTOR) is None
+        return self._index_soup is not None and self._index_soup.select_one(SteamGiftsClient._NOT_LOGIN_SELECTOR) is None
 
     def _fetch_login_status(self):
         self._index_soup = self._fetch_index_soup()
@@ -280,37 +272,36 @@ class SteamGiftsClient:
         返回SteamGifts点数
         用户点数每15分钟增长6点，当用户点数大于或等于400时不再增长
         """
-        return min(self._points + (int(time.time()) - self._points_update_timestamp) // (15 * 60) * 6, 400)
+        return min(self._status['points'] + (int(time.time()) - self._status['points_update_timestamp']) // (15 * 60) * 6, 400)
 
     @points.setter
     def points(self, points: int):
-        self._points: int = points
-        self._points_update_timestamp = int(time.time())
+        self._status['points'] = points
+        self._status['points_update_timestamp'] = int(time.time())
 
     def _fetch_index_soup(self):
         response = self._client.get(SteamGiftsClient._STEAMGIFTS_HOMEPAGE_URL)
         return BeautifulSoup(response.text, "html.parser")
 
     def _extract_status(self):
-        """从首页提取用户状态，包括积分和xsrf token"""
+        """从首页提取用户状态，包括用户名、xsrf token和积分"""
         if self._index_soup is None:
             raise Exception("未获取到首页内容")
-        self._xsrf_token = self._extra_xsrf_token(self._index_soup)
-        self.points = self._extract_points(self._index_soup)
-
-    @staticmethod
-    def _extra_xsrf_token(soup: BeautifulSoup) -> str:
-        tag: Tag | None = soup.select_one(SteamGiftsClient._XSRF_SELECTOR)
-        if tag is None:
+        username_tag: Tag | None = self._index_soup.select_one(SteamGiftsClient._USERNAME_SELECTOR)
+        if username_tag is None or not username_tag.has_attr("href"):
+            raise Exception("未在网页中找到用户名")
+        href: str = str(username_tag.get("href"))
+        if not href.startswith("/user/"):
+            raise Exception(f"href属性值\"{href}\"不符合/user/[username]格式")
+        self._status['username'] = href.removeprefix("/user/")
+        xsrf_token_tag: Tag | None = self._index_soup.select_one(SteamGiftsClient._XSRF_SELECTOR)
+        if xsrf_token_tag is None:
             raise Exception("未在网页中找到xsrf token")
-        return str(tag.get("value"))
-
-    @staticmethod
-    def _extract_points(soup: BeautifulSoup) -> int:
-        tag: Tag | None = soup.select_one(SteamGiftsClient._POINTS_SELECTOR)
-        if tag is None:
+        self._status['xsrf_token'] = str(xsrf_token_tag.get("value"))
+        points_tag: Tag | None = self._index_soup.select_one(SteamGiftsClient._POINTS_SELECTOR)
+        if points_tag is None:
             raise Exception("未在网页中找到积分")
-        return int(tag.text)
+        self.points = int(points_tag.text)
 
 
 if __name__ == "__main__":
