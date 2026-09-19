@@ -75,8 +75,13 @@ def merge_all_without_relationship_by_sqlite(entities: Iterable[T], session: Ses
             session.execute(stmt, entity_dicts)
 
 def list_by_ids(entity_class: type[IntPK], ids: Iterable[int] | BindParameter[int] | roles.InElementRole) -> list[IntPK]:
+    """
+    从数据库中根据ID列表查询实体类记录
+    :param entity_class: 实体类
+    :param ids: ID列表
+    :return: 实体类记录列表
+    """
     with db_session() as session, session.begin():
-        # noinspection PyTypeChecker
         return session.query(entity_class).filter(entity_class.id.in_(ids)).all()
 
 

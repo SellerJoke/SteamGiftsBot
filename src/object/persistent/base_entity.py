@@ -49,8 +49,8 @@ class UpdateTimestampMixin:
     """SQLAlchemy实体类继承此类，添加了update_timestamp字段"""
     update_timestamp: Mapped[int] = \
         mapped_column(BIGINT, index=True, nullable=False, default=lambda: int(time.time()),
-                      onupdate=lambda: int(time.time()),
-                      server_default=text("strftime('%s', 'now')"), server_onupdate=text("strftime('%s', 'now')"))
+                      onupdate=lambda: int(time.time()), server_default=text("strftime('%s', 'now')"),
+                      server_onupdate=text("strftime('%s', 'now')"))
 
     def __init__(self, update_timestamp: int = None, **kwargs):
         super().__init__(**kwargs)

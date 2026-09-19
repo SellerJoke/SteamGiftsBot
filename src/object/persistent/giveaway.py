@@ -43,7 +43,6 @@ class Giveaway(IntPKMixin, AvailableMixin, UpdateTimestampMixin, Base):
     entry_count: Mapped[int] = mapped_column(INTEGER, default=0, server_default=text("0"), nullable=False)
     creator_id: Mapped[int] = mapped_column(ForeignKey("user.id", onupdate="CASCADE", ondelete="CASCADE"), nullable=False)
     entered: Mapped[bool] = mapped_column(BOOLEAN, default=False, server_default=text("FALSE"), nullable=False)
-    available: Mapped[bool] = mapped_column(BOOLEAN, default=True, server_default=text("TRUE"), nullable=False)
 
     app: Mapped[SteamApp | None] = relationship(foreign_keys=[app_id], back_populates="giveaways", lazy="joined")
     package: Mapped[SteamPackage | None] = relationship(foreign_keys=[package_id], back_populates="giveaways", lazy="joined")

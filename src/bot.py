@@ -61,11 +61,11 @@ class Bot:
     def _merge_and_update_giveaways(self, local_giveaways: Iterable[Giveaway], fetched_giveaways: list[Giveaway]) -> \
             list[Giveaway]:
         """
-        把从数据库中查询到的仍然开放的赠送列表和从SteamGifts网站获取到赠送列表合并
-        如果一个赠送只存在于local_giveaways，不在fetched_giveaways，把此赠送放入最终列表中
-        如果一个赠送只存在于fetched_giveaways，不在local_giveaways，从数据库或Steam网站获取该赠送的app、package，把此赠送放入最终列表中
+        把从数据库中查询到的仍然开放的赠送列表和从SteamGifts网站获取到赠送列表合并\n
+        如果一个赠送只存在于local_giveaways，不在fetched_giveaways，把此赠送放入最终列表中\n
+        如果一个赠送只存在于fetched_giveaways，不在local_giveaways，从数据库或Steam网站获取该赠送的app、package，把此赠送放入最终列表中\n
         如果一个赠送同时存在于local_giveaways和fetched_giveaways，使用local_giveaway的entered、app、package字段更新fetched_giveaways，
-          丢弃local_giveaway，使用更新后的fetched_giveaway
+          丢弃local_giveaway，使用更新后的fetched_giveaway\n
         :param local_giveaways: 本地收集的赠送列表，包含所有关联对象，但是数据可能过期
         :param fetched_giveaways: 从SteamGifts网站获取到的赠送列表，不包含关联对象
         :return: 合并的更新后的赠送列表
@@ -308,7 +308,7 @@ class Bot:
     def _save_giveaways(queried_giveaways: list[Giveaway], fetched_giveaways: list[Giveaway]):
         """
         保存赠送列表到数据库。
-        这里有第二个参数queried_giveaways，是之前从数据库中查询到的旧数据，用于和从网站获取到数据做对比，只保存新增和改变的赠送。
+        这里第一个参数queried_giveaways，是之前从数据库中查询到的旧数据，用于和从网站获取到数据做对比，只保存新增和改变的赠送。
         """
         fetched_giveaways: set[Giveaway] = set(fetched_giveaways)
         queried_giveaways: set[Giveaway] = set(queried_giveaways)
@@ -335,8 +335,9 @@ class Bot:
         # 只存在于数据库而不存在于SteamGifts返回的赠送，下列赠送不会出现在SteamGifts返回的赠送列表里：
         # 1. 用户屏蔽的游戏
         # 2. 用户曾经赢得的游戏
-        # 3. 被删除的赠送
-        # 4. 将用户加入黑名单的创建者创建的赠送
+        # 3. 用户最近一次同步之前才拥有的游戏
+        # 4. 被删除的赠送
+        # 5. 将用户加入黑名单的创建者创建的赠送
         old_giveaway_fields: list[dict[str, Any]] = [
             {"id": g.id, "entry_count": g.entry_count, "entered": g.entered, "available": g.available}
             for g in queried_giveaways - fetched_giveaways

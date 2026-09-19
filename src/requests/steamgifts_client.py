@@ -306,4 +306,3 @@ class SteamGiftsClient:
 
 if __name__ == "__main__":
     pass
-
