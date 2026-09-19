@@ -196,8 +196,10 @@ class SteamGiftsClient:
                     logger.warning(f"未能{operate_giveaway} - 点数不足，当前点数{self.points}，需要{giveaway.points}点数")
                 elif msg == "Previously Won":
                     logger.info(f"未能{operate_giveaway} - 之前已赢得此游戏")
+                    giveaway.won_or_owned = True
                 elif msg == "Exists in Account":
                     logger.info(f"未能{operate_giveaway} - 已拥有此游戏")
+                    giveaway.won_or_owned = True
                 elif msg == "Error":
                     logger.warning(f"未能{operate_giveaway} - 创建者不能参加赠送或赠送过期/删除\n{formated_response}")
                     giveaway.available = False

@@ -1,5 +1,5 @@
 import logging
-from typing import Iterable, Any
+from typing import Iterable, Any, TypeVar
 
 from rich import box
 from rich.style import Style
@@ -18,6 +18,8 @@ from src.requests.steam_client import SteamClient
 from src.requests.steamgifts_client import SteamGiftsClient
 from src.util.convertor import giveaway2app_info, to_id_name, entities2dict, giveaway2package_info
 from src.util.shared_objects import CONSOLE
+
+E = TypeVar("E", SteamApp, SteamPackage)
 
 
 class Bot:
@@ -49,9 +51,10 @@ class Bot:
         # 合并数据库中查询到的赠送列表和从SteamGifts网站获取到的赠送列表
         all_giveaways = self._merge_and_update_giveaways(queried_giveaways, fetched_giveaways)
         # 根据赠送的评价和中奖概率，参与或退出赠送
-        insert_count, delete_count = self.insert_delete_entries(all_giveaways)
+        insert_count, delete_count, won_or_owned_changed = self.insert_delete_entries(all_giveaways)
         # 把所有赠送和其creator保存到数据库，不保存它关联的SteamApp和SteamPackage，因为在获取新SteamApp和SteamPackage时已经保存过了
         Bot._save_giveaways(queried_giveaways, fetched_giveaways)
+        Bot._save_won_or_owned(won_or_owned_changed)
         self._steamgifts_client.save_status()
         logger.info(f"工作流程结束，参加{insert_count}个赠送，退出{delete_count}个赠送")
 
@@ -175,6 +178,22 @@ class Bot:
         return giveaways
 
     @staticmethod
+    def _merge_entities(queried_entities: list[E], fetched_entities: list[E]) -> list[E]:
+        """把从本地数据库中查询到的实体中的won_or_owned字段填充到fetched_entities中，返回fetched_entities和queried_entities的合并列表"""
+        # noinspection PyTypeChecker
+        queried_entities: dict[int, E] = {entity.id: entity for entity in queried_entities}
+        fetched_entities = fetched_entities.copy()
+        all_fresh_entities: list[E] = []
+        while fetched_entities:
+            fetched_entity = fetched_entities.pop()
+            if fetched_entity.id in queried_entities:
+                # noinspection PyTypeChecker
+                fetched_entity.won_or_owned = queried_entities.pop(fetched_entity.id).won_or_owned
+            all_fresh_entities.append(fetched_entity)
+        all_fresh_entities.extend(filter(lambda entity: entity.fresh, queried_entities.values()))
+        return all_fresh_entities
+
+    @staticmethod
     def _assemble(giveaways: Iterable[Giveaway], packages: Iterable[SteamPackage], apps: Iterable[SteamApp]):
         """把SteamApp正确装配到SteamPackage和Giveaway中，把SteamPackage正确装配到Giveaway中"""
         logger: logging.Logger = Bot.LOGGER.getChild(Bot._assemble.__name__)
@@ -206,7 +225,7 @@ class Bot:
             base_db_io.merge_all_without_relationship_by_sqlite(saving_apps, session)
             composite_db_io.merge_packages_by_sqlite(packages, session)
 
-    def insert_delete_entries(self, giveaways: list[Giveaway]) -> tuple[int, int]:
+    def insert_delete_entries(self, giveaways: list[Giveaway]) -> tuple[int, int, set[SteamApp | SteamPackage]]:
         """根据赠送的评级，参加或退出列表中的赠送"""
         # 将赠送按照评级逆序排列，评级越高越值得参加，评级越低越不值得参加
         giveaways.sort(key=lambda giveaway: giveaway.rank, reverse=True)
@@ -216,6 +235,7 @@ class Bot:
         negative_index: int = -1
         insert_count: int = 0
         delete_count: int = 0
+        won_or_owned_changed: set[SteamApp | SteamPackage] = set()
         table = Bot._create_table()
         while positive_index - negative_index <= len(giveaways):
             # 从前往后找到第一个未参加且能参加的高评级赠送a
@@ -240,17 +260,19 @@ class Bot:
                         gaining_points += removing_giveaway.points
                     elif (point_0_giveaway := giveaways[negative_index]).points == 0 and point_0_giveaway.enterable:
                         # 如果扫描到评级低但是点数需求为0且能参加的赠送，直接参加（因为参加这样的赠送不需要成本）
-                        result: bool = self._steamgifts_client.toggle_entered(point_0_giveaway)
+                        result, entity = self._toggle_entered(point_0_giveaway)
                         if result:
                             Bot._add_row(table, point_0_giveaway, self._steamgifts_client.points)
                             insert_count += 1
+                        elif entity:
+                            won_or_owned_changed.add(entity)
                     negative_index -= 1
                 # 如果退出低评级赠送后总点数仍不足以参加赠送a，那就不值得为参加高评级赠送而退出低评级赠送，退出循环
                 if self._steamgifts_client.points + gaining_points < entering_giveaway.points:
                     break
                 # 执行退出赠送操作
                 for removing_giveaway in removing_giveaways:
-                    result: bool = self._steamgifts_client.toggle_entered(removing_giveaway)
+                    result = self._toggle_entered(removing_giveaway)
                     if result:
                         Bot._add_row(table, removing_giveaway, self._steamgifts_client.points)
                         delete_count += 1
@@ -258,10 +280,12 @@ class Bot:
             if self._steamgifts_client.points < entering_giveaway.points:
                 break
             # 如果点数足够，则参加赠送a
-            result: bool = self._steamgifts_client.toggle_entered(entering_giveaway)
+            result, entity = self._toggle_entered(entering_giveaway)
             if result:
                 Bot._add_row(table, entering_giveaway, self._steamgifts_client.points)
                 insert_count += 1
+            elif entity:
+                won_or_owned_changed.add(entity)
             # 参加赠送a后，正数下标加1
             positive_index += 1
         if insert_count > 0 or delete_count > 0:
@@ -269,7 +293,18 @@ class Bot:
             CONSOLE.log(f"本轮共参加{insert_count}个赠送，退出{delete_count}个赠送")
         else:
             CONSOLE.log("本轮未参加/退出任何赠送")
-        return insert_count, delete_count
+        return insert_count, delete_count, won_or_owned_changed
+
+    def _toggle_entered(self, giveaway: Giveaway) -> tuple[bool, SteamApp | SteamPackage | None]:
+        original_won_or_owned: bool = giveaway.won_or_owned
+        result: bool = self._steamgifts_client.toggle_entered(giveaway)
+        entity: SteamApp | SteamPackage | None = None
+        if original_won_or_owned != giveaway.won_or_owned:
+            if giveaway.app:
+                entity = giveaway.app
+            elif giveaway.package:
+                entity = giveaway.package
+        return result, entity
 
     @staticmethod
     def _save_giveaways(queried_giveaways: list[Giveaway], fetched_giveaways: list[Giveaway]):
@@ -316,6 +351,25 @@ class Bot:
                 session.execute(update(Giveaway), updating_giveaway_fields)
             if old_giveaway_fields:
                 session.execute(update(Giveaway), old_giveaway_fields)
+
+    @staticmethod
+    def _save_won_or_owned(won_or_owned_changed: set[SteamApp | SteamPackage]):
+        """保存won_or_owned字段改变的SteamApp或SteamPackage到数据库。"""
+        if not won_or_owned_changed:
+            return
+        app_fields = [
+            {"id": app.id, "won_or_owned": app.won_or_owned}
+            for app in won_or_owned_changed if isinstance(app, SteamApp)
+        ]
+        package_fields = [
+            {"id": package.id, "won_or_owned": package.won_or_owned}
+            for package in won_or_owned_changed if isinstance(package, SteamPackage)
+        ]
+        with db_session() as session, session.begin():
+            if app_fields:
+                session.execute(update(SteamApp), app_fields)
+            if package_fields:
+                session.execute(update(SteamPackage), package_fields)
 
     @staticmethod
     def _create_table() -> Table:

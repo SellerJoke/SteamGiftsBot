@@ -27,6 +27,15 @@ class NameMixin:
     name: Mapped[str] = mapped_column(VARCHAR(255), index=True, nullable=False)
 
 
+class WonOrOwnedMixin:
+    """SQLAlchemy实体类继承此类，添加了won_or_owned字段"""
+    won_or_owned: Mapped[bool] = mapped_column(BOOLEAN, default=False, server_default=text("FALSE"), nullable=False)
+
+    def __init__(self, won_or_owned: bool = False, **kwargs):
+        super().__init__(**kwargs)
+        self.won_or_owned = won_or_owned if won_or_owned is not None else False
+
+
 class AvailableMixin:
     """SQLAlchemy实体类继承此类，添加了available字段"""
     available: Mapped[bool] = mapped_column(BOOLEAN, default=True, server_default=text("TRUE"), nullable=False)

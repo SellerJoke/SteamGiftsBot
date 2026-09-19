@@ -4,7 +4,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy import VARCHAR, INTEGER
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from src.object.persistent.base_entity import Base, IntPKMixin, NameMixin, UpdateTimestampMixin, AvailableMixin
+from src.object.persistent.base_entity import Base, IntPKMixin, NameMixin, UpdateTimestampMixin, AvailableMixin, \
+    WonOrOwnedMixin
 from src.object.persistent.package_app import PACKAGE_APP
 
 if TYPE_CHECKING:
@@ -12,7 +13,7 @@ if TYPE_CHECKING:
     from src.object.persistent.steam_package import SteamPackage
 
 
-class SteamApp(IntPKMixin, NameMixin, AvailableMixin, UpdateTimestampMixin, Base):
+class SteamApp(IntPKMixin, NameMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin, Base):
     """Steam App实体类"""
 
     UPDATE_INTERVAL = 7 * 24 * 60 * 60 # App信息更新间隔：7天
@@ -37,7 +38,8 @@ class SteamApp(IntPKMixin, NameMixin, AvailableMixin, UpdateTimestampMixin, Base
     def __repr__(self):
         return f"<{self.__class__.__name__}(id={self.id}, name={self.name}, type={self.type}, "\
                f"total_positive={self.total_positive}, total_reviews={self.total_reviews}, "\
-               f"available={self.available}, update_timestamp={self.update_timestamp})>"
+               f"won_or_owned={self.won_or_owned}, available={self.available}, "\
+               f"update_timestamp={self.update_timestamp})>"
 
     @property
     def wilson_score(self) -> float:

@@ -6,6 +6,7 @@ from sqlalchemy import VARCHAR, INTEGER, BOOLEAN, ForeignKey, text, BIGINT, Inde
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.object.persistent.base_entity import Base, IntPKMixin, UpdateTimestampMixin, AvailableMixin
+from src.persistence.status_io import StatusIO
 
 if TYPE_CHECKING:
     from src.object.persistent.steam_app import SteamApp
@@ -111,7 +112,8 @@ class Giveaway(IntPKMixin, AvailableMixin, UpdateTimestampMixin, Base):
     @property
     def enterable(self) -> bool:
         """此赠送是否可参加"""
-        return not self.entered and self.available and self.start_timestamp <= time.time() <= self.end_timestamp
+        return not self.entered and not self.won_or_owned and not self.created_by_current_user and self.available and \
+            self.start_timestamp <= time.time() <= self.end_timestamp
 
     @property
     def removable(self) -> bool:
@@ -162,6 +164,25 @@ class Giveaway(IntPKMixin, AvailableMixin, UpdateTimestampMixin, Base):
         # 注意，下面的判断使用or运算符连接。
         # 因为一个赠送要么关联一个Steam App，要么关联一个Steam Package，所以app和package中有且只有一个非None值
         return (self.app is not None and self.app.fresh) or (self.package is not None and self.package.fresh)
+
+    @property
+    def won_or_owned(self) -> bool:
+        """用户是否已拥有此赠送关联的游戏或此前赢得相同游戏的赠送"""
+        return self.app.won_or_owned if self.app else self.package.won_or_owned if self.package else False
+
+    @won_or_owned.setter
+    def won_or_owned(self, value: bool):
+        if self.app:
+            self.app.won_or_owned = value
+        elif self.package:
+            self.package.won_or_owned = value
+        else:
+            raise Exception("赠送关联的Steam App或Steam Package未设置")
+
+    @property
+    def created_by_current_user(self) -> bool:
+        """此赠送是否由当前用户创建"""
+        return self.creator is not None and self.creator.username == StatusIO.load().get("username")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy.orm import Mapped, relationship
 
 from src.object.auxiliary import IdName
-from src.object.persistent.base_entity import Base, IntPKMixin, NameMixin, UpdateTimestampMixin, AvailableMixin
+from src.object.persistent.base_entity import Base, IntPKMixin, NameMixin, UpdateTimestampMixin, AvailableMixin, \
+    WonOrOwnedMixin
 from src.object.persistent.package_app import PACKAGE_APP
 from src.util.convertor import to_id_name
 
@@ -13,7 +14,7 @@ if TYPE_CHECKING:
     from src.object.persistent.giveaway import Giveaway
 
 
-class SteamPackage(IntPKMixin, NameMixin, AvailableMixin, UpdateTimestampMixin, Base):
+class SteamPackage(IntPKMixin, NameMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin, Base):
     """Steam Package实体类"""
 
     UPDATE_INTERVAL = 30 * 24 * 60 * 60 # Steam包信息更新间隔：30天
@@ -29,14 +30,14 @@ class SteamPackage(IntPKMixin, NameMixin, AvailableMixin, UpdateTimestampMixin, 
         relationship(primaryjoin="Giveaway.package_id == SteamPackage.id", cascade="all, delete-orphan",
                      back_populates="package", lazy="noload")
 
-    def __init__(self, *, id_: int, name: str, app_infos: list[IdName], available: bool = True,
+    def __init__(self, *, id_: int, name: str, app_infos: list[IdName], won_or_owned: bool = False, available: bool = True,
                  update_timestamp: int = None):
-        super().__init__(id=id_, name=name, available=available, update_timestamp=update_timestamp)
+        super().__init__(id=id_, name=name, won_or_owned=won_or_owned, available=available, update_timestamp=update_timestamp)
         self._app_infos: list[IdName] = app_infos
 
     def __repr__(self):
-        return (f"<{self.__class__.__name__}>(id={self.id}, name={self.name}, app_infos={self.app_infos}, "
-                f"update_timestamp={self.update_timestamp})>")
+        return f"<{self.__class__.__name__}>(id={self.id}, name={self.name}, won_or_owned={self.won_or_owned}, "\
+                f"available={self.available}, app_infos={self.app_infos}, update_timestamp={self.update_timestamp})>"
 
     @property
     def app_infos(self) -> list[IdName]:
