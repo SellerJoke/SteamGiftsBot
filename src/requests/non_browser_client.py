@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import override, Mapping, Sequence
 
 from curl_cffi import CurlOpt
+from curl_cffi.requests.exceptions import RequestException
 from httpx import Client, Request, Response, URL, ConnectError, USE_CLIENT_DEFAULT, BaseTransport, TimeoutException
 # noinspection PyProtectedMember
 from httpx._client import UseClientDefault, EventHook
@@ -99,8 +100,8 @@ class NonBrowserClient(Client):
     @override
     @delay_random(2)
     @retry_on_502
-    @retry_on_exception(exceptions=ConnectError, sleep_interval=20)
-    @retry_on_exception(exceptions=TimeoutException)
+    @retry_on_exception(exceptions=ConnectError, sleep_interval=30)
+    @retry_on_exception(exceptions=(TimeoutException, RequestException))
     def get(self, url: URL | str, *, params: QueryParamTypes | None = None, headers: HeaderTypes | None = None,
             cookies: CookieTypes | None = None, auth: AuthTypes | UseClientDefault | None = USE_CLIENT_DEFAULT,
             follow_redirects: bool | UseClientDefault = USE_CLIENT_DEFAULT,
@@ -124,8 +125,8 @@ class NonBrowserClient(Client):
     @override
     @delay_random(2)
     @retry_on_502
-    @retry_on_exception(exceptions=ConnectError, sleep_interval=20)
-    @retry_on_exception(exceptions=TimeoutException)
+    @retry_on_exception(exceptions=ConnectError, sleep_interval=30)
+    @retry_on_exception(exceptions=(TimeoutException, RequestException))
     def post(self, url: URL | str, *, content: RequestContent | None = None, data: RequestData | None = None,
              multipart: bool = False, files: RequestFiles | None = None, json: typing.Any | None = None,
              params: QueryParamTypes | None = None, headers: HeaderTypes | None = None,
