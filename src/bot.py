@@ -17,8 +17,8 @@ from src.object.persistent.user import User
 from src.persistence import giveaway_io, composite_db_io, base_db_io
 from src.persistence.base_db_io import db_session
 from src.requests.steam_client import SteamClient
-from src.requests.steamgifts_client import SteamGiftsClient
 from src.util.convertor import giveaway2app_info, to_id_name, entities2dict, giveaway2package_info
+from src.requests.steamgifts_client import STEAMGIFTS_CLIENT
 from src.util.exceptions import PauseNeededException
 from src.util.shared_objects import CONSOLE
 from src.util.time_util import wall_clock_sleep
@@ -33,7 +33,7 @@ class Bot:
 
     def __init__(self):
         self._steam_client = SteamClient()
-        self._steamgifts_client = SteamGiftsClient()
+        self._steamgifts_client = STEAMGIFTS_CLIENT
 
     def __enter__(self):
         return self

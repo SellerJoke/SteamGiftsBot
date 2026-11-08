@@ -8,6 +8,7 @@ from httpx import Response
 
 from src.config.log import NamedLogger
 from src.object.persistent.giveaway import Giveaway
+from src.object.persistent.status import Status
 # noinspection PyUnusedImports
 from src.object.persistent.steam_app import SteamApp
 # noinspection PyUnusedImports
@@ -21,7 +22,7 @@ from src.requests.non_browser_client import NON_BROWSER_CLIENT
 from src.util.convertor import data2giveaway
 
 
-class SteamGiftsClient:
+class _SteamGiftsClient:
     """与SteamGifts进行请求交互的客户端"""
     _LOGGER: logging.Logger = NamedLogger()
     _STEAMGIFTS_HOMEPAGE_URL = "https://www.steamgifts.com/"
@@ -47,7 +48,8 @@ class SteamGiftsClient:
         self._index_soup: BeautifulSoup | None = None
         self._load_config_session_id()
         if self.login_status:
-            self._extract_status()
+            # noinspection PyTypeChecker
+            self._status = _SteamGiftsClient._resolve_status(self._index_soup)
         else:
             self.update_status()
         self.save_status()
@@ -68,7 +70,7 @@ class SteamGiftsClient:
         _SteamGiftsClient._LOGGER.info("请求所有赠送列表")
         params = {"format": "json", "page": 1}
         while True:
-            response = self._client.get(SteamGiftsClient._GIVEAWAY_LIST_URL, params=params)
+            response = self._client.get(_SteamGiftsClient._GIVEAWAY_LIST_URL, params=params)
             if not response.is_success:
                 _SteamGiftsClient._LOGGER.error("请求赠送列表失败")
                 response.raise_for_status()
@@ -105,7 +107,7 @@ class SteamGiftsClient:
         inserting: bool = not giveaway.entered    # 是否参加赠送的标识：如果未参加赠送，就参加，如果已参加赠送，就退出
         form_data = {"xsrf_token": self._status['xsrf_token'], "do": "entry_insert" if inserting else "entry_delete",
                      "code": giveaway.code}
-        response = self._client.post(SteamGiftsClient._INSERT_DELETE_ENTRY_URL, data=form_data,
+        response = self._client.post(_SteamGiftsClient._INSERT_DELETE_ENTRY_URL, data=form_data,
                                      headers={"Referer": giveaway.link})
         return self._handle_response(inserting, giveaway, response)
 
@@ -118,7 +120,7 @@ class SteamGiftsClient:
         inserting = not giveaway.entered    # 是否参加赠送的标识：如果未参加赠送，就参加，如果已参加赠送，就退出
         form_data = {"xsrf_token": self._status['xsrf_token'], "do": "entry_insert" if inserting else "entry_delete",
                      "code": giveaway.code}
-        response = self._client.post(SteamGiftsClient._INSERT_DELETE_ENTRY_URL, data=form_data, multipart=True)
+        response = self._client.post(_SteamGiftsClient._INSERT_DELETE_ENTRY_URL, data=form_data, multipart=True)
         return self._handle_response(inserting, giveaway, response)
 
     def _handle_response(self, inserting: bool, giveaway: Giveaway, response: Response) -> bool:
@@ -225,7 +227,8 @@ class SteamGiftsClient:
     def update_status(self):
         """更新用户状态，包括积分和xsrf token"""
         self._ensure_login()
-        self._extract_status()
+        # noinspection PyTypeChecker
+        self._status = _SteamGiftsClient._resolve_status(self._index_soup)
 
     def _ensure_login(self):
         while not self._fetch_login_status():
@@ -267,29 +270,39 @@ class SteamGiftsClient:
         self._status['points_update_timestamp'] = int(time.time())
 
     def _fetch_index_soup(self):
-        response = self._client.get(SteamGiftsClient._STEAMGIFTS_HOMEPAGE_URL)
+        response = self._client.get(_SteamGiftsClient._STEAMGIFTS_HOMEPAGE_URL)
         return BeautifulSoup(response.text, "html.parser")
 
-    def _extract_status(self):
+    @classmethod
+    def _resolve_status(cls, index_soup: BeautifulSoup) -> Status:
         """从首页提取用户状态，包括用户名、xsrf token和积分"""
-        if self._index_soup is None:
+        status: Status = {
+            'username': None,
+            'xsrf_token': None,
+            'points': -1,
+            'points_update_timestamp': int(time.time())
+        }
+        if index_soup is None:
             raise Exception("未获取到首页内容")
-        username_tag: Tag | None = self._index_soup.select_one(SteamGiftsClient._USERNAME_SELECTOR)
+        username_tag: Tag | None = index_soup.select_one(_SteamGiftsClient._USERNAME_SELECTOR)
         if username_tag is None or not username_tag.has_attr("href"):
             raise Exception("未在网页中找到用户名")
         href: str = str(username_tag.get("href"))
         if not href.startswith("/user/"):
             raise Exception(f"href属性值\"{href}\"不符合/user/[username]格式")
-        self._status['username'] = href.removeprefix("/user/")
-        xsrf_token_tag: Tag | None = self._index_soup.select_one(SteamGiftsClient._XSRF_SELECTOR)
+        status['username'] = href.removeprefix("/user/")
+        xsrf_token_tag: Tag | None = index_soup.select_one(_SteamGiftsClient._XSRF_SELECTOR)
         if xsrf_token_tag is None:
             raise Exception("未在网页中找到xsrf token")
-        self._status['xsrf_token'] = str(xsrf_token_tag.get("value"))
-        points_tag: Tag | None = self._index_soup.select_one(SteamGiftsClient._POINTS_SELECTOR)
+        status['xsrf_token'] = str(xsrf_token_tag.get("value"))
+        points_tag: Tag | None = index_soup.select_one(_SteamGiftsClient._POINTS_SELECTOR)
         if points_tag is None:
             raise Exception("未在网页中找到积分")
-        self.points = int(points_tag.text)
+        status['points'] = int(points_tag.text)
+        status['points_update_timestamp'] = int(time.time())
+        return status
 
+STEAMGIFTS_CLIENT: _SteamGiftsClient = _SteamGiftsClient()
 
 if __name__ == "__main__":
     pass
