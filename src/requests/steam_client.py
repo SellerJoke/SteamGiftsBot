@@ -13,7 +13,7 @@ from src.util.convertor import data2id_name_list
 from src.requests.non_browser_client import NON_BROWSER_CLIENT
 
 
-class SteamClient:
+class _SteamClient:
     """与Steam进行请求交互的客户端"""
     _DETAILS_URLS = {
         "app": "https://store.steampowered.com/api/appdetails",
@@ -112,6 +112,7 @@ class SteamClient:
                     return data
         return None
 
+STEAM_CLIENT: _SteamClient = _SteamClient()
 
 if __name__ == "__main__":
     pass
