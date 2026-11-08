@@ -6,6 +6,7 @@ import typing
 from pathlib import Path
 from typing import override, Mapping, Sequence
 
+from bs4 import BeautifulSoup, Tag
 from curl_cffi import CurlOpt
 from curl_cffi.requests.exceptions import RequestException
 from httpx import Client, Request, Response, URL, ConnectError, USE_CLIENT_DEFAULT, BaseTransport, TimeoutException
@@ -18,30 +19,29 @@ from httpx._types import QueryParamTypes, HeaderTypes, CookieTypes, AuthTypes, T
     RequestContent, RequestData, RequestFiles, CertTypes, ProxyTypes
 from httpx_curl_cffi import CurlTransport
 
+from src.config.log import NamedLogger
 from src.const.path import ROOT_DIR
 from src.persistence.cookie_io import CookieIO
 from src.requests.header import Header
-from src.requests.meta import WebsiteThrottle, retry_on_exception, retry_on_502, delay_random
-# noinspection PyProtectedMember
-from src.util.avoid_circle_import import _CONSOLE as CONSOLE
+from src.util.exceptions import PauseNeededException
 from src.util.file import create_file_if_not_exists
+from src.util.meta import ApiThrottle, retry_on_exception, retry_on_502, delay_random
 
 
 class NonBrowserClient(Client):
     """遭遇特定异常或响应码时，自动重试请求的HTTP Client"""
-    LOGGER: logging.Logger = None
-    MAINTENANCE: str = "Maintenance. We'll be back soon."
-    EDGE_IP_RESTRICTED: str = "Edge IP Restricted"
-    __PEM_PATH: Path = ROOT_DIR / "resources/temp/system_ca.pem"
+    _LOGGER: logging.Logger = NamedLogger()
     __THROTTLES = [
         WebsiteThrottle("www.steamgifts.com").limit(60, 120) \
             .limit(60 * 60, 2400).limit(60 * 60 * 24, 14400),
         WebsiteThrottle("store.steampowered.com").limit(60, 100).limit(60 * 60, 10000)
     ]
-    _PAUSE_SECONDS_429: int = 10 * 60
-    _PAUSE_SECONDS_502: int = 5
-    _PAUSE_SECONDS_MAINTENANCE: int = 60
+    _PEM_PATH: Path = ROOT_DIR / "resources/temp/system_ca.pem"
     _CERTIFICATION_EXPIRATION: int = 24 * 60 * 60
+    _PAUSE_MINUTES_429: int = 10
+    _PAUSE_SECONDS_502: int = 5
+    _PAUSE_SECONDS_520: int = 60
+    _PAUSE_HOURS_521: int = 6   # 网站维护时暂停访问6小时
 
     def __init__(self, *, auth: AuthTypes | None = None, params: QueryParamTypes | None = None,
                  headers: HeaderTypes | None = None, cookies: CookieTypes | None = None,
@@ -53,9 +53,6 @@ class NonBrowserClient(Client):
                  event_hooks: None | (typing.Mapping[str, list[EventHook]]) = None, base_url: URL | str = "",
                  transport: BaseTransport | None = None,
                  default_encoding: str | typing.Callable[[bytes], str] = "utf-8"):
-        if NonBrowserClient.LOGGER is None:
-            NonBrowserClient.LOGGER = logging.getLogger(__name__).getChild(NonBrowserClient.__name__)
-
         # 下面的操作是将一些默认值合并到参数里
         headers_tmp: dict[str, str] = Header.universal()
         if headers:
@@ -191,45 +188,53 @@ class NonBrowserClient(Client):
     def _add_headers(request: Request):
         request.headers.update(Header.specific_for(request))
 
-    @classmethod
-    def _log_status_and_save_cookie(cls, response: Response):
-        logger = cls.LOGGER.getChild(NonBrowserClient._log_status_and_save_cookie.__name__)
+    def _log_status_and_save_cookie(self, response: Response):
         status_code = response.status_code
-        method_url_code: str = f"{response.request.method} {response.url} - {response.status_code}"
+        url = response.url
+        host = url.host
+        method_url_code: str = f"{response.request.method} {url} - {response.status_code}"
         response.read()
         response_text = f"\n{'-' * 7}响应体开始{'-' * 7}\n{response.text}\n{'-' * 7}响应体结束{'-' * 7}" \
             if response.content else ""
         if response.is_success:
             CookieIO.save(response.cookies)
         elif status_code == 302:
-            logger.info(f"{method_url_code} 重定向到{response.url}")
+            _NonBrowserClient._LOGGER.info(f"{method_url_code} 重定向到{response.headers['location']}")
         elif status_code == 403:
-            if NonBrowserClient.EDGE_IP_RESTRICTED in response.text:
-                logger.error(
-                    f"{method_url_code} Cloudflare反代或host配置错误，请检查 - {NonBrowserClient.EDGE_IP_RESTRICTED}")
-                CONSOLE.log(f"访问{response.url}失败：Cloudflare反代或host配置错误，请检查", style="bright_red")
+            if '<title>Just a moment...</title>' in response.text:
+                _NonBrowserClient._LOGGER.warning(f"{method_url_code} 访问被禁止，触发网站代理反爬机制{response_text}")
             else:
-                logger.error(f"{method_url_code} 访问被禁止{response_text}")
+                _NonBrowserClient._LOGGER.error(f"{method_url_code} 访问被禁止{response_text}")
         elif status_code == 429:
-            logger.error(f"{method_url_code} 访问频率过高，已被网站限制访问，休眠{cls._PAUSE_SECONDS_429}秒")
-            time.sleep(cls._PAUSE_SECONDS_429)
+            _NonBrowserClient._LOGGER.error(f"{method_url_code} 访问频率过高，已被网站禁止访问")
+            raise PauseNeededException(_NonBrowserClient._PAUSE_MINUTES_429 * 60, f'访问{host}频率过高，已被网站禁止访问')
         elif status_code == 502:
-            logger.error(f"{method_url_code} 休眠{cls._PAUSE_SECONDS_502}秒{response_text}")
-            time.sleep(cls._PAUSE_SECONDS_502)
+            _NonBrowserClient._LOGGER.error(f"{method_url_code} 休眠{_NonBrowserClient._PAUSE_SECONDS_502}秒{response_text}")
+            time.sleep(_NonBrowserClient._PAUSE_SECONDS_502)
         elif status_code == 520:
-            if NonBrowserClient.MAINTENANCE in response.text:
-                logger.error(f"{method_url_code} {NonBrowserClient.MAINTENANCE}")
-                time.sleep(cls._PAUSE_SECONDS_MAINTENANCE)
+            soup = BeautifulSoup(response.content, "html.parser")
+            message: Tag | None = soup.select_one("div.description")
+            if message:
+                _NonBrowserClient._LOGGER.warning(f'{method_url_code} {message.text}')
+                time.sleep(_NonBrowserClient._PAUSE_SECONDS_520)
             else:
-                logger.error(f"{method_url_code} 源站给Cloudflare返回了空的、未知或意外响应{response_text}")
+                _NonBrowserClient._LOGGER.error(f"{method_url_code} 源站给Cloudflare返回了空的、未知或意外响应{response_text}")
+        elif status_code == 521:
+            soup = BeautifulSoup(response.content, "html.parser")
+            message: Tag | None = soup.select_one("div.description")
+            if message:
+                _NonBrowserClient._LOGGER.warning(f'{method_url_code} {message.text}')
+            else:
+                _NonBrowserClient._LOGGER.error(f"{method_url_code} 源站给Cloudflare返回了空的、未知或意外响应{response_text}")
+            raise PauseNeededException(_NonBrowserClient._PAUSE_HOURS_521 * 60 * 60, f'{host}网站维护中')
         else:
-            logger.error(f"{method_url_code}{response_text}")
+            _NonBrowserClient._LOGGER.error(f"{method_url_code}{response_text}")
 
     @classmethod
     def _ca_bundle(cls) -> str:
-        if cls.__PEM_PATH.is_file() and time.time() - cls.__PEM_PATH.stat().st_mtime < NonBrowserClient._CERTIFICATION_EXPIRATION:
-            return str(cls.__PEM_PATH)
-        create_file_if_not_exists(cls.__PEM_PATH)
+        if cls._PEM_PATH.is_file() and time.time() - cls._PEM_PATH.stat().st_mtime < _NonBrowserClient._CERTIFICATION_EXPIRATION:
+            return str(cls._PEM_PATH)
+        create_file_if_not_exists(cls._PEM_PATH)
         system_certs = ssl.create_default_context().get_ca_certs(binary_form=True)
         pem_parts = []
         for der in system_certs:
@@ -237,8 +242,8 @@ class NonBrowserClient(Client):
             lines = [b64[i:i + 64] for i in range(0, len(b64), 64)]
             pem_parts.append(f"-----BEGIN CERTIFICATE-----\n{'\n'.join(lines)}\n-----END CERTIFICATE-----")
         ca_content = "\n\n".join(pem_parts)
-        cls.__PEM_PATH.write_text(ca_content, encoding="ascii")
-        return str(cls.__PEM_PATH)
+        cls._PEM_PATH.write_text(ca_content, encoding="ascii")
+        return str(cls._PEM_PATH)
 
 
 _NON_BROWSER_CLIENT: NonBrowserClient = NonBrowserClient()

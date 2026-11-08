@@ -1,8 +1,10 @@
 import ctypes
+import inspect
 import logging.handlers
 import os
 import sys
 from datetime import datetime
+from logging import Logger
 from pathlib import Path
 from time import strftime
 from typing import Any
@@ -51,6 +53,33 @@ class _DateTimeRotatingFileHandler(logging.handlers.RotatingFileHandler):
 
         if not self.delay:
             self.stream = self._open()
+
+
+class NamedLogger:
+    """
+    当作为模块级变量时，初始化为以[模块名]命名的Logger；\n
+    当作为类字段时，自动初始化为以[模块名].[类名]命名的Logger。
+    """
+
+    def __init__(self):
+        frame = inspect.currentframe()
+        try:
+            # noinspection PyUnresolvedReferences
+            caller_frame = frame.f_back
+            # noinspection PyUnresolvedReferences
+            self._logger = logging.getLogger(caller_frame.f_globals.get('__name__', ''))
+        finally:
+            del frame
+
+    def __set_name__(self, owner: type, name: str):
+        self._logger = logging.getLogger(owner.__module__).getChild(owner.__name__)
+
+    # noinspection SpellCheckingInspection
+    def __get__(self, obj, objtype=None) -> Logger:
+        return self._logger
+
+    def __getattr__(self, name: str):
+        return getattr(self._logger, name)
 
 
 def setup_logging():

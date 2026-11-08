@@ -4,6 +4,8 @@ from abc import ABC, abstractmethod
 
 from httpx import Request
 
+from src.config.log import NamedLogger
+
 
 # 此文件用于给特定请求提供请求头
 
@@ -111,7 +113,7 @@ class _HeadersPicker:
 
 class Header:
     """请求头管理类，根据请求获取对应的请求头"""
-    LOGGER: logging.Logger = logging.getLogger(__name__).getChild("Header")
+    _LOGGER: logging.Logger = NamedLogger()
 
     _COMMON_HEADERS: dict[str, str] = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
@@ -243,7 +245,7 @@ class Header:
         for picker in cls._REQUEST_HEADERS_PICKERS:
             if picker.match(request):
                 return picker.headers
-        cls.LOGGER.getChild(Header.specific_for.__name__).warning(f"未找到与{request}匹配的请求头")
+        cls._LOGGER.warning(f"未找到与{request}匹配的请求头")
         return {}
 
 

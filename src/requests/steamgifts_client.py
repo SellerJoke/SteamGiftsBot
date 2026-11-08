@@ -6,6 +6,7 @@ from json import JSONDecodeError
 from bs4 import BeautifulSoup, Tag
 from httpx import Response
 
+from src.config.log import NamedLogger
 from src.object.persistent.giveaway import Giveaway
 # noinspection PyUnusedImports
 from src.object.persistent.steam_app import SteamApp
@@ -23,7 +24,7 @@ from src.util.shared_objects import NON_BROWSER_CLIENT
 
 class SteamGiftsClient:
     """与SteamGifts进行请求交互的客户端"""
-    LOGGER: logging.Logger = None
+    _LOGGER: logging.Logger = NamedLogger()
     _STEAMGIFTS_HOMEPAGE_URL = "https://www.steamgifts.com/"
     _GIVEAWAY_LIST_URL = "https://www.steamgifts.com/giveaways/search"
     _INSERT_DELETE_ENTRY_URL = "https://www.steamgifts.com/ajax.php"
@@ -42,8 +43,6 @@ class SteamGiftsClient:
         4. 如果登录状态为已登录，更新_points、_points_update_timestamp、_index_update_timestamp、_xsrf_token字段
         """
         locale.setlocale(locale.LC_ALL, "en_US")
-        if SteamGiftsClient.LOGGER is None:
-            SteamGiftsClient.LOGGER = logging.getLogger(__name__).getChild(SteamGiftsClient.__name__)
         self._client: NonBrowserClient = NON_BROWSER_CLIENT
         self._status = StatusIO.load()
         self._index_soup: BeautifulSoup | None = None
@@ -66,20 +65,19 @@ class SteamGiftsClient:
         从SteamGifts网站获取所有赠送列表
         :return: 赠送列表
         """
-        logger: logging.Logger = SteamGiftsClient.LOGGER.getChild(self.fetch_all_giveaways.__name__)
-        logger.info("请求所有赠送列表")
         giveaway_datas: list[GiveawayData] = []
+        _SteamGiftsClient._LOGGER.info("请求所有赠送列表")
         params = {"format": "json", "page": 1}
         while True:
             response = self._client.get(SteamGiftsClient._GIVEAWAY_LIST_URL, params=params)
             if not response.is_success:
-                logger.error("请求赠送列表失败")
+                _SteamGiftsClient._LOGGER.error("请求赠送列表失败")
                 response.raise_for_status()
                 break
             data = response.json()
             if not data["success"]:
                 line: str = "-" * 7
-                logger.error(f"获取赠送列表失败\n{line}响应体开始{line}\n{data}\n{line}响应体结束{line}")
+                _SteamGiftsClient._LOGGER.error(f"获取赠送列表失败\n{line}响应体开始{line}\n{data}\n{line}响应体结束{line}")
                 break
             current_giveaway_datas = data["results"]
             giveaway_datas.extend(current_giveaway_datas)
@@ -88,7 +86,7 @@ class SteamGiftsClient:
                 break
             params["page"] += 1
         giveaways: list[Giveaway] = [data2giveaway(data) for data in giveaway_datas]
-        logger.info(f"获取到{len(giveaways)}个赠送")
+        _SteamGiftsClient._LOGGER.info(f"获取到{len(giveaways)}个赠送")
         return giveaways
 
     def toggle_entered(self, giveaway: Giveaway) -> bool:
@@ -105,14 +103,12 @@ class SteamGiftsClient:
         :param giveaway: 赠送对象
         :return: 是否成功
         """
-        logger: logging.Logger = SteamGiftsClient.LOGGER.getChild(self.toggle_entered_in_giveaway_details.__name__)
-        name_url = f"<{giveaway.name}> [{giveaway.link}]"
         inserting: bool = not giveaway.entered    # 是否参加赠送的标识：如果未参加赠送，就参加，如果已参加赠送，就退出
         form_data = {"xsrf_token": self._status['xsrf_token'], "do": "entry_insert" if inserting else "entry_delete",
                      "code": giveaway.code}
         response = self._client.post(SteamGiftsClient._INSERT_DELETE_ENTRY_URL, data=form_data,
                                      headers={"Referer": giveaway.link})
-        return self._handle_response(inserting, giveaway, name_url, response, logger)
+        return self._handle_response(inserting, giveaway, response)
 
     def toggle_entered_in_homepage(self, giveaway: Giveaway) -> bool:
         """
@@ -120,23 +116,18 @@ class SteamGiftsClient:
         :param giveaway: 赠送对象
         :return: 是否成功
         """
-        logger: logging.Logger = SteamGiftsClient.LOGGER.getChild(self.toggle_entered_in_homepage.__name__)
-        name_url = f"<{giveaway.name}> [{giveaway.link}]"
         inserting = not giveaway.entered    # 是否参加赠送的标识：如果未参加赠送，就参加，如果已参加赠送，就退出
         form_data = {"xsrf_token": self._status['xsrf_token'], "do": "entry_insert" if inserting else "entry_delete",
                      "code": giveaway.code}
         response = self._client.post(SteamGiftsClient._INSERT_DELETE_ENTRY_URL, data=form_data, multipart=True)
-        return self._handle_response(inserting, giveaway, name_url, response, logger)
+        return self._handle_response(inserting, giveaway, response)
 
-    def _handle_response(self, inserting: bool, giveaway: Giveaway, name_url: str, response: Response,
-                         logger: logging.Logger) -> bool:
+    def _handle_response(self, inserting: bool, giveaway: Giveaway, response: Response) -> bool:
         """
         解析参赠响应，更新赠送状态，打印相应日志
         :param inserting: 是否参加
         :param giveaway: 赠送对象
-        :param name_url: 赠送名称URL
         :param response: 响应对象
-        :param logger: 日志记录器
         """
         # 参加赠送的响应分类
         # 1. 参加成功
@@ -159,21 +150,20 @@ class SteamGiftsClient:
         # 3. 退出失败: 赠送过期/删除？
         #    {"type":"error","msg":"Error","points":"134"}
         line: str = "-" * 7
+        name_url = f"<{giveaway.name}> [{giveaway.link}]"
         operate_giveaway: str = ("参加" if inserting else "退出") + name_url
         if not response.content:
-            logger.warning(f"未能{operate_giveaway} - csrf_token错误")
+            _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - csrf_token错误")
             self.update_status()
             return False
-        if response.status_code == 520:
-            if NonBrowserClient.MAINTENANCE in response.text:
-                logger.error(f"未能{operate_giveaway} - 网站维护中")
-            else:
-                logger.error(f"未能{operate_giveaway} - 可能是CloudFlare拦截了请求")
-            return False
+        if not response.is_success:
+            if response.status_code == 520:
+                _SteamGiftsClient._LOGGER.error(f"未能{operate_giveaway} - 网站服务暂时不可用")
+                return False
         try:
             data = response.json()
         except JSONDecodeError:
-            logger.error(f"未能{operate_giveaway} - 响应体解析失败"
+            _SteamGiftsClient._LOGGER.error(f"未能{operate_giveaway} - 响应体解析失败"
                          f"\n{line}响应体开始{line}\n{response.text}\n{line}响应体结束{line}")
             return False
         formated_response: str = f"{line}响应体开始{line}\n{data}\n{line}响应体结束{line}"
@@ -184,32 +174,32 @@ class SteamGiftsClient:
             self.points = int(data["points"])
             if "entry_count" in data:
                 giveaway.entry_count = locale.atoi(data["entry_count"])
-                logger.info(f"成功{operate_giveaway}\n剩余点数{self.points:>4d}  Wilson评分{giveaway.wilson_score:>6.3f}  "
+                _SteamGiftsClient._LOGGER.info(f"成功{operate_giveaway}\n剩余点数{self.points:>4d}  Wilson评分{giveaway.wilson_score:>6.3f}  "
                             f"中奖概率{giveaway.winning_probability * 1000:>7.2f}‰  评级{giveaway.rank * 1000:>7.1f}")
                 return True
             else:
-                logger.warning(f"未能{operate_giveaway} - {'已参加' if inserting else '未参加'}")
+                _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - {'已参加' if inserting else '未参加'}")
                 return False
         elif data["type"] == "error":
             self.points = int(data["points"])
             if inserting:
                 if (msg := data.get("msg")) == "Not Enough Points":
-                    logger.warning(f"未能{operate_giveaway} - 点数不足，当前点数{self.points}，需要{giveaway.points}点数")
+                    _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - 点数不足，当前点数{self.points}，需要{giveaway.points}点数")
                 elif msg == "Previously Won":
-                    logger.info(f"未能{operate_giveaway} - 之前已赢得此游戏")
+                    _SteamGiftsClient._LOGGER.info(f"未能{operate_giveaway} - 之前已赢得此游戏")
                     giveaway.won_or_owned = True
                 elif msg == "Exists in Account":
-                    logger.info(f"未能{operate_giveaway} - 已拥有此游戏")
+                    _SteamGiftsClient._LOGGER.info(f"未能{operate_giveaway} - 已拥有此游戏")
                     giveaway.won_or_owned = True
                 elif msg == "Error":
-                    logger.warning(f"未能{operate_giveaway} - 创建者不能参加赠送或赠送过期/删除\n{formated_response}")
+                    _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - 创建者不能参加赠送或赠送过期/删除\n{formated_response}")
                     giveaway.available = False
                 else:
-                    logger.error(f"未预期的未能{operate_giveaway_and_response}")
+                    _SteamGiftsClient._LOGGER.error(f"未预期的未能{operate_giveaway_and_response}")
             else:
-                logger.warning(f"未能{operate_giveaway} - 赠送过期或删除\n{formated_response}")
+                _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - 赠送过期或删除\n{formated_response}")
         else:
-            logger.error(f"未预期的未能{operate_giveaway_and_response}")
+            _SteamGiftsClient._LOGGER.error(f"未预期的未能{operate_giveaway_and_response}")
         return False
 
     def _load_config_session_id(self):
@@ -218,14 +208,13 @@ class SteamGiftsClient:
         2. 如果配置文件中的PHPSESSID无效，则使用之前使用过的PHPSESSID
         3. 如果之前使用过的PHPSESSID无效，则在update_status方法中让用户手动输入PHPSESSID
         """
-        logger: logging.Logger = SteamGiftsClient.LOGGER.getChild(self._load_config_session_id.__name__)
         config = ConfigIO.load()
         phpsessid: str | None = config.get("PHPSESSID")
         old_phpsessid = self._client.get_cookie("PHPSESSID", domain=".www.steamgifts.com", path="/")
         if phpsessid and old_phpsessid!= phpsessid:
             self._client.set_cookie("PHPSESSID", phpsessid, domain=".www.steamgifts.com", path="/")
             if not self._fetch_login_status():
-                logger.error(f'{ConfigIO.CONFIG_PATH}中配置的PHPSESSID: "{phpsessid}"无效')
+                _SteamGiftsClient._LOGGER.error(f'{ConfigIO.CONFIG_PATH}中配置的PHPSESSID: "{phpsessid}"无效')
                 self._index_soup = None
                 if old_phpsessid:
                     self._client.set_cookie("PHPSESSID", old_phpsessid, domain=".www.steamgifts.com", path="/")
@@ -240,9 +229,8 @@ class SteamGiftsClient:
         self._extract_status()
 
     def _ensure_login(self):
-        logger: logging.Logger = SteamGiftsClient.LOGGER.getChild(SteamGiftsClient._ensure_login.__name__)
         while not self._fetch_login_status():
-            logger.warning("尚未登录SteamGifts，请登录")
+            _SteamGiftsClient._LOGGER.warning("尚未登录SteamGifts，请求用户登录")
             self.input_session_cookie()
 
     def input_session_cookie(self):

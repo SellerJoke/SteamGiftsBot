@@ -10,17 +10,16 @@ from src.util.time_util import wall_clock_sleep
 if __name__ == "__main__":
     setup_console()
     setup_logging()
-    logger = logging.getLogger("src.main")
     SLEEP_INTERVAL: int = 50	# 每轮休眠的分钟数
     with Bot() as bot:
         while True:
             try:
                 bot.work()
             except Exception as e:
-                logger.exception("发生异常")
                 raise e
             sleep_minutes = round(SLEEP_INTERVAL * (1 + random.uniform(-0.2, 0.2)))
-            logger.info(f"休眠{sleep_minutes}分钟")
             CONSOLE.log(f"休眠{sleep_minutes}分钟", end="\n\n")
             # 随机休眠40分钟到60分钟（基于挂钟时间，系统休眠期间不计入）
             wall_clock_sleep(sleep_minutes * 60)
+    logger = NamedLogger()
+        logger.exception("运行流程中抛出未处理的异常")

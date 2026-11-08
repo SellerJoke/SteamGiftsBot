@@ -1,4 +1,3 @@
-import logging
 import time
 from pathlib import Path
 
@@ -11,7 +10,6 @@ from src.util.file import create_file_if_not_exists
 
 class CookieIO:
     """读取和保存Cookie的类"""
-    LOGGER: logging.Logger = logging.getLogger(__name__).getChild("CookieIO")
     # cookie文件保存在项目下的路径
     __COOKIE_PATH: Path = ROOT_DIR / "resources/persistence/cookies.dill"
     # Cookie保存时间间隔：30分钟（暂定）

@@ -1,6 +1,7 @@
 import logging
 from typing import Iterable, Any, Literal
 
+from src.config.log import NamedLogger
 from src.object.auxiliary import IdName
 # noinspection PyUnusedImports
 from src.object.persistent.giveaway import Giveaway
@@ -15,17 +16,15 @@ from src.util.shared_objects import NON_BROWSER_CLIENT
 
 class SteamClient:
     """与Steam进行请求交互的客户端"""
-    LOGGER: logging.Logger = None
     _DETAILS_URLS = {
         "app": "https://store.steampowered.com/api/appdetails",
         "package": "https://store.steampowered.com/api/packagedetails",
     }
     _APP_VIEWS_URL = "https://store.steampowered.com/appreviews/{}"
     _APP_VIEWS_PARAMS = {"json": 1, "num_per_page": 0, "language": "all", "review_type": "all", "purchase_type": "all"}
+    _LOGGER: logging.Logger = NamedLogger()
 
     def __init__(self):
-        if SteamClient.LOGGER is None:
-            SteamClient.LOGGER = logging.getLogger(__name__).getChild(SteamClient.__name__)
         self._client: NonBrowserClient = NON_BROWSER_CLIENT
 
     def __enter__(self):
@@ -40,7 +39,6 @@ class SteamClient:
         :param id_name: Steam App ID和名字
         :return: Steam App信息
         """
-        logger: logging.Logger = SteamClient.LOGGER.getChild(SteamClient.fetch_steam_app.__name__)
         app_id = id_name.id
         name = id_name.name
         name_id = f"<{name}>[{app_id}]"
@@ -50,7 +48,6 @@ class SteamClient:
             steam_app = SteamApp(id=app_id, name=app_details["name"], type=app_details["type"])
         else:
             steam_app = SteamApp(id=app_id, name=name, available=False)
-            logger.warning(f"获取Steam App {name_id}失败：不存在或已删除")
 
         response = self._client.get(SteamClient._APP_VIEWS_URL.format(app_id), params=SteamClient._APP_VIEWS_PARAMS)
         if response.is_success:
@@ -58,12 +55,14 @@ class SteamClient:
             if data["success"] == 1:
                 steam_app.total_positive = data["query_summary"]["total_positive"]
                 steam_app.total_reviews = data["query_summary"]["total_reviews"]
-                logger.info(f"成功获取{steam_app}")
                 return steam_app
         steam_app.total_positive = 0
         steam_app.total_reviews = 0
         steam_app.available = False
-        logger.warning(f"获取Steam App {name_id}评价失败")
+                        _SteamClient._LOGGER.warning(f"未能获取Steam App-{id_}评价：该App不存在或已删除")
+            _SteamClient._LOGGER.warning(f"未能获取Steam App-{id_}评价：该App已从Steam商店删除，将以{steam_app}保存到数据库中")
+            _SteamClient._LOGGER.warning(f"未能获取Steam App-{id_}详情：该App已从Steam商店删除，将以{steam_app}保存到数据库中")
+        _SteamClient._LOGGER.info(f"成功获取{steam_app}")
         return steam_app
 
     def fetch_steam_apps(self, app_infos: Iterable[IdName]) -> list[SteamApp]:

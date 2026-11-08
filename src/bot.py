@@ -7,6 +7,7 @@ from rich.table import Table
 from rich.text import Text
 from sqlalchemy import update, insert
 
+from src.config.log import NamedLogger
 from src.object.auxiliary import IdName
 from src.object.persistent.giveaway import Giveaway
 from src.object.persistent.steam_app import SteamApp
@@ -17,6 +18,7 @@ from src.persistence.base_db_io import db_session
 from src.requests.steam_client import SteamClient
 from src.requests.steamgifts_client import SteamGiftsClient
 from src.util.convertor import giveaway2app_info, to_id_name, entities2dict, giveaway2package_info
+from src.util.exceptions import PauseNeededException
 from src.util.shared_objects import CONSOLE
 
 E = TypeVar("E", SteamApp, SteamPackage)
@@ -24,11 +26,9 @@ E = TypeVar("E", SteamApp, SteamPackage)
 
 class Bot:
     """SteamGiftsBot业务实体，此类负责参加/退出赠送的工作流程，包括从Steam获取App信息、从SteamGifts获取赠送信息、参加/退出赠送、更新数据库信息等操作"""
-    LOGGER: logging.Logger =  None
+    _LOGGER: logging.Logger =  NamedLogger()
 
     def __init__(self):
-        if Bot.LOGGER is None:
-            Bot.LOGGER = logging.getLogger(__name__).getChild(Bot.__name__)
         self._steam_client = SteamClient()
         self._steamgifts_client = SteamGiftsClient()
 
@@ -41,8 +41,6 @@ class Bot:
 
     def work(self):
         """一轮参加/退出赠送的工作流程"""
-        logger: logging.Logger = Bot.LOGGER.getChild(Bot.work.__name__)
-        logger.info(f"工作流程开始，SteamGifts点数: {self._steamgifts_client.points}")
         CONSOLE.log(f"开始参加/退出赠送，SteamGifts点数：{self._steamgifts_client.points}")
         # 从数据库获取未结束的赠送列表
         queried_giveaways: list[Giveaway] = giveaway_io.list_open_giveaways()
@@ -51,12 +49,15 @@ class Bot:
         # 合并数据库中查询到的赠送列表和从SteamGifts网站获取到的赠送列表
         all_giveaways = self._merge_and_update_giveaways(queried_giveaways, fetched_giveaways)
         # 根据赠送的评价和中奖概率，参与或退出赠送
-        insert_count, delete_count, won_or_owned_changed = self.insert_delete_entries(all_giveaways)
         # 把所有赠送和其creator保存到数据库，不保存它关联的SteamApp和SteamPackage，因为在获取新SteamApp和SteamPackage时已经保存过了
         Bot._save_giveaways(queried_giveaways, fetched_giveaways)
         Bot._save_won_or_owned(won_or_owned_changed)
         self._steamgifts_client.save_status()
-        logger.info(f"工作流程结束，参加{insert_count}个赠送，退出{delete_count}个赠送")
+            Bot._LOGGER.info(f"工作流程开始，SteamGifts点数: {self._steamgifts_client.points}")
+                insert_count, delete_count, won_or_owned_changed_entities, e = self.insert_delete_entries(all_giveaways)
+                Bot._LOGGER.info(f"工作流程结束，参加{insert_count}个赠送，退出{delete_count}个赠送")
+                Bot._LOGGER.warning(e.reason)
+            Bot._LOGGER.info(f"休眠{sleep_minutes}分钟")
 
     def _merge_and_update_giveaways(self, local_giveaways: Iterable[Giveaway], fetched_giveaways: list[Giveaway]) -> \
             list[Giveaway]:
@@ -194,14 +195,13 @@ class Bot:
     @staticmethod
     def _assemble(giveaways: Iterable[Giveaway], packages: Iterable[SteamPackage], apps: Iterable[SteamApp]):
         """把SteamApp正确装配到SteamPackage和Giveaway中，把SteamPackage正确装配到Giveaway中"""
-        logger: logging.Logger = Bot.LOGGER.getChild(Bot._assemble.__name__)
         packages: dict[int, SteamPackage] = {package.id: package for package in packages}
         apps: dict[int, SteamApp] = {app.id: app for app in apps}
         for giveaway in giveaways:
             if giveaway.package_id is not None and (giveaway.package is None or not giveaway.package.fresh):
                 package: SteamPackage | None = packages.get(giveaway.package_id) or giveaway.package
                 if package is None:
-                    logger.error(f"未能装配Giveaway，找不到id为{giveaway.package_id}的package")
+                    Bot._LOGGER.error(f"未能装配Giveaway，找不到id为{giveaway.package_id}的package")
                     continue
                 original_apps: dict[int, SteamApp] = {app.id: app for app in package.apps}
                 package.apps = [app for app_info in package.app_infos
@@ -210,7 +210,7 @@ class Bot:
             elif giveaway.app_id is not None and (giveaway.app is None or not giveaway.app.fresh):
                 app: SteamApp | None = apps.get(giveaway.app_id)
                 if app is None:
-                    logger.error(f"未能装配Giveaway，找不到id为{giveaway.app_id}的app")
+                    Bot._LOGGER.error(f"未能装配Giveaway，找不到id为{giveaway.app_id}的app")
                     continue
                 giveaway.app = app
 
@@ -223,7 +223,8 @@ class Bot:
             base_db_io.merge_all_without_relationship_by_sqlite(saving_apps, session)
             composite_db_io.merge_packages_by_sqlite(packages, session)
 
-    def insert_delete_entries(self, giveaways: list[Giveaway]) -> tuple[int, int, set[SteamApp | SteamPackage]]:
+    def insert_delete_entries(self, giveaways: list[Giveaway]) \
+            -> tuple[int, int, set[SteamApp | SteamPackage], PauseNeededException | None]:
         """根据赠送的评级，参加或退出列表中的赠送"""
         # 将赠送按照评级逆序排列，评级越高越值得参加，评级越低越不值得参加
         giveaways.sort(key=lambda giveaway: giveaway.rank, reverse=True)
@@ -235,63 +236,64 @@ class Bot:
         delete_count: int = 0
         won_or_owned_changed: set[SteamApp | SteamPackage] = set()
         table = Bot._create_table()
-        while positive_index - negative_index <= len(giveaways):
-            # 从前往后找到第一个未参加且能参加的高评级赠送a
-            while positive_index - negative_index < len(giveaways) and not giveaways[positive_index].enterable:
-                positive_index += 1
-            # 如果正数下标与负数下标重合还没找到未参加的赠送，说明高价值的赠送已参加完，退出循环
-            if not (entering_giveaway := giveaways[positive_index]).enterable:
-                break
-            # 如果账户内点数不足以参加赠送，从后往前依次寻找已参加的低评级赠送，退出这些赠送，直到点数足够参加赠送a或负数下标与正数下标重合，退出循环
-            # 这里有2层嵌套循环，内层循环寻找要退出的赠送，但是退出赠送可能不成功，所以退出赠送后还要在外层循环检查点数是否足够参加赠送a，
-            #  如果点数不足还要再次进入循环寻找低评级赠送来退出
-            while self._steamgifts_client.points < entering_giveaway.points and \
-                    positive_index - negative_index < len(giveaways):
-                removing_giveaways: list[Giveaway] = []  # 计划退出的赠送
-                gaining_points: int = 0  # 退出removing_giveaways后点数增加的量
-                while self._steamgifts_client.points + gaining_points < entering_giveaway.points and \
-                        positive_index - negative_index < len(giveaways):
-                    # 从后往前扫描，找到所有已参加的低评级赠送，如果退出这些赠送后总点数足够参加赠送a，
-                    # 那就把这些赠送添加到removing_giveaways，以备后续退出这些赠送
-                    if (removing_giveaway := giveaways[negative_index]).points > 0 and removing_giveaway.removable:
-                        removing_giveaways.append(removing_giveaway)
-                        gaining_points += removing_giveaway.points
-                    elif (point_0_giveaway := giveaways[negative_index]).points == 0 and point_0_giveaway.enterable:
-                        # 如果扫描到评级低但是点数需求为0且能参加的赠送，直接参加（因为参加这样的赠送不需要成本）
-                        result, entity = self._toggle_entered(point_0_giveaway)
-                        if result:
-                            Bot._add_row(table, point_0_giveaway, self._steamgifts_client.points)
-                            insert_count += 1
-                        elif entity:
-                            won_or_owned_changed.add(entity)
-                    negative_index -= 1
-                # 如果退出低评级赠送后总点数仍不足以参加赠送a，那就不值得为参加高评级赠送而退出低评级赠送，退出循环
-                if self._steamgifts_client.points + gaining_points < entering_giveaway.points:
+        try:
+            while positive_index - negative_index <= len(giveaways):
+                # 从前往后找到第一个未参加且能参加的高评级赠送a
+                while positive_index - negative_index < len(giveaways) and not giveaways[positive_index].enterable:
+                    positive_index += 1
+                # 如果正数下标与负数下标重合还没找到未参加的赠送，说明高价值的赠送已参加完，退出循环
+                if not (entering_giveaway := giveaways[positive_index]).enterable:
                     break
-                # 执行退出赠送操作
-                for removing_giveaway in removing_giveaways:
-                    result = self._toggle_entered(removing_giveaway)
-                    if result:
-                        Bot._add_row(table, removing_giveaway, self._steamgifts_client.points)
-                        delete_count += 1
-            # 如果退出低评级赠送后点数仍不足以参加赠送a，说明所有已参加的赠送的评级均大于未参加的赠送的评级，不用再参赠，退出循环
-            if self._steamgifts_client.points < entering_giveaway.points:
-                break
-            # 如果点数足够，则参加赠送a
-            result, entity = self._toggle_entered(entering_giveaway)
-            if result:
-                Bot._add_row(table, entering_giveaway, self._steamgifts_client.points)
-                insert_count += 1
-            elif entity:
-                won_or_owned_changed.add(entity)
-            # 参加赠送a后，正数下标加1
-            positive_index += 1
-        if insert_count > 0 or delete_count > 0:
-            CONSOLE.print(table)
-            CONSOLE.log(f"本轮共参加{insert_count}个赠送，退出{delete_count}个赠送")
-        else:
-            CONSOLE.log("本轮未参加/退出任何赠送")
-        return insert_count, delete_count, won_or_owned_changed
+                # 如果账户内点数不足以参加赠送，从后往前依次寻找已参加的低评级赠送，退出这些赠送，直到点数足够参加赠送a或负数下标与正数下标重合，退出循环
+                # 这里有2层嵌套循环，内层循环寻找要退出的赠送，但是退出赠送可能不成功，所以退出赠送后还要在外层循环检查点数是否足够参加赠送a，
+                #  如果点数不足还要再次进入循环寻找低评级赠送来退出
+                while self._steamgifts_client.points < entering_giveaway.points and \
+                        positive_index - negative_index < len(giveaways):
+                    removing_giveaways: list[Giveaway] = []  # 计划退出的赠送
+                    gaining_points: int = 0  # 退出removing_giveaways后点数增加的量
+                    while self._steamgifts_client.points + gaining_points < entering_giveaway.points and \
+                            positive_index - negative_index < len(giveaways):
+                        # 从后往前扫描，找到所有已参加的低评级赠送，如果退出这些赠送后总点数足够参加赠送a，
+                        # 那就把这些赠送添加到removing_giveaways，以备后续退出这些赠送
+                        if (removing_giveaway := giveaways[negative_index]).points > 0 and removing_giveaway.removable:
+                            removing_giveaways.append(removing_giveaway)
+                            gaining_points += removing_giveaway.points
+                        elif (point_0_giveaway := giveaways[negative_index]).points == 0 and point_0_giveaway.enterable:
+                            # 如果扫描到评级低但是点数需求为0且能参加的赠送，直接参加（因为参加这样的赠送不需要成本）
+                            result, entity = self._toggle_entered(point_0_giveaway)
+                            if result:
+                                Bot._add_row(table, point_0_giveaway, self._steamgifts_client.points)
+                                insert_count += 1
+                            elif entity:
+                                won_or_owned_changed.add(entity)
+                        negative_index -= 1
+                    # 如果退出低评级赠送后总点数仍不足以参加赠送a，那就不值得为参加高评级赠送而退出低评级赠送，退出循环
+                    if self._steamgifts_client.points + gaining_points < entering_giveaway.points:
+                        break
+                    # 执行退出赠送操作
+                    for removing_giveaway in removing_giveaways:
+                        result, _ = self._toggle_entered(removing_giveaway)
+                        if result:
+                            Bot._add_row(table, removing_giveaway, self._steamgifts_client.points)
+                            delete_count += 1
+                # 如果退出低评级赠送后点数仍不足以参加赠送a，说明所有已参加的赠送的评级均大于未参加的赠送的评级，不用再参赠，退出循环
+                if self._steamgifts_client.points < entering_giveaway.points:
+                    break
+                # 如果点数足够，则参加赠送a
+                result, entity = self._toggle_entered(entering_giveaway)
+                if result:
+                    Bot._add_row(table, entering_giveaway, self._steamgifts_client.points)
+                    insert_count += 1
+                elif entity:
+                    won_or_owned_changed.add(entity)
+                # 参加赠送a后，正数下标加1
+                positive_index += 1
+        except PauseNeededException as e:
+            return insert_count, delete_count, won_or_owned_changed, e
+        finally:
+            if insert_count > 0 or delete_count > 0:
+                CONSOLE.print(table)
+        return insert_count, delete_count, won_or_owned_changed, None
 
     def _toggle_entered(self, giveaway: Giveaway) -> tuple[bool, SteamApp | SteamPackage | None]:
         original_won_or_owned: bool = giveaway.won_or_owned
