@@ -28,6 +28,9 @@ from src.util.file import create_file_if_not_exists
 from src.util.meta import ApiThrottle, retry_on_exception, retry_on_502, delay_random
 
 
+_OCCASIONAL_EXCEPTION_PAUSE_SECONDS: int = 1
+_CONNECTION_EXCEPTION_PAUSE_SECONDS: int = 30
+
 class _NonBrowserClient(Client):
     """遭遇特定异常或响应码时，自动重试请求的HTTP Client"""
     _LOGGER: logging.Logger = NamedLogger()
@@ -96,8 +99,8 @@ class _NonBrowserClient(Client):
     @override
     @delay_random(2)
     @retry_on_502
-    @retry_on_exception(exceptions=ConnectError, sleep_interval=30)
-    @retry_on_exception(exceptions=(TimeoutException, RequestException))
+    @retry_on_exception(exceptions=ConnectError, sleep_interval=_CONNECTION_EXCEPTION_PAUSE_SECONDS)
+    @retry_on_exception(exceptions=(TimeoutException, RequestException), sleep_interval=_OCCASIONAL_EXCEPTION_PAUSE_SECONDS)
     def get(self, url: URL | str, *, params: QueryParamTypes | None = None, headers: HeaderTypes | None = None,
             cookies: CookieTypes | None = None, auth: AuthTypes | UseClientDefault | None = USE_CLIENT_DEFAULT,
             follow_redirects: bool | UseClientDefault = USE_CLIENT_DEFAULT,
@@ -121,8 +124,8 @@ class _NonBrowserClient(Client):
     @override
     @delay_random(2)
     @retry_on_502
-    @retry_on_exception(exceptions=ConnectError, sleep_interval=30)
-    @retry_on_exception(exceptions=(TimeoutException, RequestException))
+    @retry_on_exception(exceptions=ConnectError, sleep_interval=_CONNECTION_EXCEPTION_PAUSE_SECONDS)
+    @retry_on_exception(exceptions=(TimeoutException, RequestException), sleep_interval=_OCCASIONAL_EXCEPTION_PAUSE_SECONDS)
     def post(self, url: URL | str, *, content: RequestContent | None = None, data: RequestData | None = None,
              multipart: bool = False, files: RequestFiles | None = None, json: typing.Any | None = None,
              params: QueryParamTypes | None = None, headers: HeaderTypes | None = None,
@@ -155,6 +158,19 @@ class _NonBrowserClient(Client):
         return super().post(url, content=content, data=data, files=files, json=json, params=params, headers=headers,
                             cookies=cookies, auth=auth, follow_redirects=follow_redirects, timeout=timeout,
                             extensions=extensions)
+
+    @override
+    @delay_random(2)
+    @retry_on_502
+    @retry_on_exception(exceptions=ConnectError, sleep_interval=_CONNECTION_EXCEPTION_PAUSE_SECONDS)
+    @retry_on_exception(exceptions=(TimeoutException, RequestException), sleep_interval=_OCCASIONAL_EXCEPTION_PAUSE_SECONDS)
+    def head(self, url: URL | str, *, params: QueryParamTypes | None = None, headers: HeaderTypes | None = None,
+        cookies: CookieTypes | None = None, auth: AuthTypes | UseClientDefault = USE_CLIENT_DEFAULT,
+        follow_redirects: bool | UseClientDefault = USE_CLIENT_DEFAULT,
+        timeout: TimeoutTypes | UseClientDefault = USE_CLIENT_DEFAULT, extensions: RequestExtensions | None = None,
+    ) -> Response:
+        return super().head(url, params=params, headers=headers, cookies=cookies, auth=auth,
+                           follow_redirects=follow_redirects, timeout=timeout, extensions=extensions)
 
     def get_cookie(self, name: str, domain: str | None = None, path: str | None = None) -> str | None:
         """获取cookie"""
