@@ -1,7 +1,7 @@
 import time
 from typing import TypeVar
 
-from sqlalchemy import INTEGER, VARCHAR, BIGINT, text, BOOLEAN
+from sqlalchemy import INTEGER, BIGINT, text, BOOLEAN
 from sqlalchemy.orm import DeclarativeBase, mapped_column, Mapped
 
 
@@ -20,11 +20,6 @@ class IntPKMixin:
 
     def __hash__(self):
         return hash(self.id)
-
-
-class NameMixin:
-    """SQLAlchemy实体类继承此类，添加了name字段"""
-    name: Mapped[str] = mapped_column(VARCHAR(255), index=True, nullable=False)
 
 
 class WonOrOwnedMixin:
