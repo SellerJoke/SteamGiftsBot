@@ -31,6 +31,7 @@ def _set_sqlite_pragma(dbapi_connection, _):
     cursor.execute("PRAGMA journal_mode=WAL")  # 启用WAL模式
     cursor.execute("PRAGMA synchronous=NORMAL")  # 设置同步模式为NORMAL
     cursor.execute("PRAGMA busy_timeout=5000")  # 设置busy timeout为5秒
+    cursor.execute("PRAGMA foreign_keys=ON")  # 启用外键约束
     cursor.close()
 
 
