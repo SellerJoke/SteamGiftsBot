@@ -32,8 +32,9 @@ class SteamPackage(IntPKMixin, NameMixin, WonOrOwnedMixin, AvailableMixin, Updat
 
     def __init__(self, *, id_: int, name: str, app_infos: list[IdName], won_or_owned: bool = False, available: bool = True,
                  update_timestamp: int = None):
-        super().__init__(id=id_, name=name, won_or_owned=won_or_owned, available=available, update_timestamp=update_timestamp)
-        self._app_infos: list[IdName] = app_infos
+        super().__init__(id=id_, won_or_owned=won_or_owned, available=available, update_timestamp=update_timestamp)
+        self.name = name
+        self._appids: list[int] = appids
 
     def __repr__(self):
         return f"<{self.__class__.__name__}>(id={self.id}, name={self.name}, won_or_owned={self.won_or_owned}, "\

@@ -17,9 +17,8 @@ from src.object.persistent.user import User
 from src.object.value import GiveawayData
 from src.persistence.config_io import ConfigIO
 from src.persistence.status_io import StatusIO
-from src.requests.non_browser_client import NonBrowserClient
+from src.requests.non_browser_client import NON_BROWSER_CLIENT
 from src.util.convertor import data2giveaway
-from src.util.shared_objects import NON_BROWSER_CLIENT
 
 
 class SteamGiftsClient:
@@ -43,7 +42,7 @@ class SteamGiftsClient:
         4. 如果登录状态为已登录，更新_points、_points_update_timestamp、_index_update_timestamp、_xsrf_token字段
         """
         locale.setlocale(locale.LC_ALL, "en_US")
-        self._client: NonBrowserClient = NON_BROWSER_CLIENT
+        self._client = NON_BROWSER_CLIENT
         self._status = StatusIO.load()
         self._index_soup: BeautifulSoup | None = None
         self._load_config_session_id()

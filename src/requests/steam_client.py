@@ -9,9 +9,8 @@ from src.object.persistent.steam_app import SteamApp
 from src.object.persistent.steam_package import SteamPackage
 # noinspection PyUnusedImports
 from src.object.persistent.user import User
-from src.requests.non_browser_client import NonBrowserClient
 from src.util.convertor import data2id_name_list
-from src.util.shared_objects import NON_BROWSER_CLIENT
+from src.requests.non_browser_client import NON_BROWSER_CLIENT
 
 
 class SteamClient:
@@ -25,7 +24,7 @@ class SteamClient:
     _LOGGER: logging.Logger = NamedLogger()
 
     def __init__(self):
-        self._client: NonBrowserClient = NON_BROWSER_CLIENT
+        self._client = NON_BROWSER_CLIENT
 
     def __enter__(self):
         return self

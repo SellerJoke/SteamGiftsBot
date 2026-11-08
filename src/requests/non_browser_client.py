@@ -28,14 +28,9 @@ from src.util.file import create_file_if_not_exists
 from src.util.meta import ApiThrottle, retry_on_exception, retry_on_502, delay_random
 
 
-class NonBrowserClient(Client):
+class _NonBrowserClient(Client):
     """遭遇特定异常或响应码时，自动重试请求的HTTP Client"""
     _LOGGER: logging.Logger = NamedLogger()
-    __THROTTLES = [
-        WebsiteThrottle("www.steamgifts.com").limit(60, 120) \
-            .limit(60 * 60, 2400).limit(60 * 60 * 24, 14400),
-        WebsiteThrottle("store.steampowered.com").limit(60, 100).limit(60 * 60, 10000)
-    ]
     _PEM_PATH: Path = ROOT_DIR / "resources/temp/system_ca.pem"
     _CERTIFICATION_EXPIRATION: int = 24 * 60 * 60
     _PAUSE_MINUTES_429: int = 10
@@ -67,9 +62,13 @@ class NonBrowserClient(Client):
             cookies_tmp.update(cookies)
         cookies = cookies_tmp
 
+        self._throttler = ApiThrottle().pattern("www.steamgifts.com").limit(60, 120) \
+            .limit(60 * 60, 2400).limit(60 * 60 * 24, 14400) \
+            .pattern("store.steampowered.com").limit(60, 100).limit(60 * 60, 10000) \
+            .pattern("store.steampowered.com/api/appdetails").limit(5 * 60, 200)
         event_hooks_tmp = {
-            "request": [NonBrowserClient._throttle, NonBrowserClient._add_headers],
-            "response": [NonBrowserClient._log_status_and_save_cookie],
+            "request": [self._throttle, _NonBrowserClient._add_headers],
+            "response": [self._log_status_and_save_cookie],
         }
         if event_hooks:
             event_hooks_tmp = {
@@ -78,10 +77,10 @@ class NonBrowserClient(Client):
             }
         event_hooks = event_hooks_tmp
 
-        # impersonate="firefox"：模拟Firefox浏览器的TLS指纹
-        # curl_options={CurlOpt.CAINFO: _build_ca_bundle()}：使用系统证书验证网站身份
+        # impersonate="chrome142"：模拟Chrome浏览器142版本的TLS指纹
+        # curl_options={CurlOpt.CAINFO: _NonBrowserClient._ca_bundle()}：使用系统证书验证网站身份
         transport = transport or \
-                    CurlTransport(impersonate="chrome142", curl_options={CurlOpt.CAINFO: NonBrowserClient._ca_bundle()})
+                    CurlTransport(impersonate="chrome142", curl_options={CurlOpt.CAINFO: _NonBrowserClient._ca_bundle()})
 
         super().__init__(auth=auth, params=params, headers=headers, cookies=cookies, verify=verify, cert=cert,
                          trust_env=trust_env, http1=http1, http2=http2, proxy=proxy, mounts=mounts, timeout=timeout,
@@ -151,7 +150,7 @@ class NonBrowserClient(Client):
         """
         # 如果要将data参数编码为multipart/form-data格式，则将data参数转换为files参数
         if multipart and data is not None and files is None:
-            files = NonBrowserClient._to_multipart_files(data)
+            files = _NonBrowserClient._to_multipart_files(data)
             data = None
         return super().post(url, content=content, data=data, files=files, json=json, params=params, headers=headers,
                             cookies=cookies, auth=auth, follow_redirects=follow_redirects, timeout=timeout,
@@ -176,13 +175,8 @@ class NonBrowserClient(Client):
         """
         return {k: (None, v) for k, v in data.items()}
 
-    @classmethod
-    def _throttle(cls, request: Request):
-        url: str = str(request.url)
-        for throttle in cls.__THROTTLES:
-            throttle.wait_until_permit(url)
-        for throttle in cls.__THROTTLES:
-            throttle.record(url)
+    def _throttle(self, request: Request):
+        self._throttler.wait_and_record(str(request.url))
 
     @staticmethod
     def _add_headers(request: Request):
@@ -245,8 +239,7 @@ class NonBrowserClient(Client):
         cls._PEM_PATH.write_text(ca_content, encoding="ascii")
         return str(cls._PEM_PATH)
 
-
-_NON_BROWSER_CLIENT: NonBrowserClient = NonBrowserClient()
+NON_BROWSER_CLIENT: _NonBrowserClient = _NonBrowserClient()
 
 if __name__ == '__main__':
     pass
