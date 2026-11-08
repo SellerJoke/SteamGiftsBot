@@ -107,7 +107,6 @@ class _NonBrowserClient(Client):
             timeout: TimeoutTypes | UseClientDefault = USE_CLIENT_DEFAULT, extensions: RequestExtensions | None = None
             ) -> Response:
         """
-        重试的get方法
         :param url: 目标url
         :param params: url参数
         :param headers: 请求头
@@ -135,7 +134,6 @@ class _NonBrowserClient(Client):
              timeout: TimeoutTypes | UseClientDefault = USE_CLIENT_DEFAULT, extensions: RequestExtensions | None = None
              ) -> Response:
         """
-        重试的post方法
         :param url:目标url
         :param content:
         :param data:

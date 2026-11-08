@@ -15,8 +15,9 @@ from src.util.file import create_dir_if_not_exists
 
 
 class _DateTimeRotatingFileHandler(logging.handlers.RotatingFileHandler):
-    def __init__(self, base_dir: Path | str, mode: str='a', max_bytes: int=0, backup_count: int=0, encoding: str | None=None,
-                 delay: bool=False, errors: str | None=None):
+    def __init__(self, base_dir: Path | str, mode: str = 'a', max_bytes: int = 0, backup_count: int = 0,
+                 encoding: str | None = None,
+                 delay: bool = False, errors: str | None = None):
         """
         自定义滚动日志处理器：
         - 每个日志文件都使用"被创建时的时间"作为文件名

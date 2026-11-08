@@ -29,7 +29,6 @@ class _SteamGiftsClient:
     _GIVEAWAY_LIST_URL = "https://www.steamgifts.com/giveaways/search"
     _INSERT_DELETE_ENTRY_URL = "https://www.steamgifts.com/ajax.php"
     _USERNAME_SELECTOR = "div.nav__button-container.nav__button-container--notification > a.nav__avatar-outer-wrap"
-    _NOT_LOGIN_SELECTOR = "div.nav__right-container > div.nav__button-container > a.nav__sits"
     _POINTS_SELECTOR = "div.nav__right-container > div.nav__button-container > a.nav__button.nav__button--is-dropdown" \
                        " > span.nav__points"
     _XSRF_SELECTOR = "div.popup.popup--hide-games > form > input[name='xsrf_token']"
@@ -47,7 +46,7 @@ class _SteamGiftsClient:
         self._status = StatusIO.load()
         self._index_soup: BeautifulSoup | None = None
         self._load_config_session_id()
-        if self.login_status:
+        if self.logged_in_steamgifts:
             # noinspection PyTypeChecker
             self._status = _SteamGiftsClient._resolve_status(self._index_soup)
         else:
@@ -66,8 +65,8 @@ class _SteamGiftsClient:
         从SteamGifts网站获取所有赠送列表
         :return: 赠送列表
         """
-        giveaway_datas: list[GiveawayData] = []
         _SteamGiftsClient._LOGGER.info("请求所有赠送列表")
+        all_giveaway_data: list[GiveawayData] = []
         params = {"format": "json", "page": 1}
         while True:
             response = self._client.get(_SteamGiftsClient._GIVEAWAY_LIST_URL, params=params)
@@ -80,13 +79,13 @@ class _SteamGiftsClient:
                 line: str = "-" * 7
                 _SteamGiftsClient._LOGGER.error(f"获取赠送列表失败\n{line}响应体开始{line}\n{data}\n{line}响应体结束{line}")
                 break
-            current_giveaway_datas = data["results"]
-            giveaway_datas.extend(current_giveaway_datas)
-            if len(current_giveaway_datas) < data["per_page"]:
-                # 如果当前页数据小于per_page，说明已经到达赠送列表最后一页，应当退出循环
+            current_giveaway_data = data["results"]
+            all_giveaway_data.extend(current_giveaway_data)
+            # 如果当前页数据小于per_page，说明已经到达赠送列表最后一页，应当退出循环
+            if len(current_giveaway_data) < data["per_page"]:
                 break
             params["page"] += 1
-        giveaways: list[Giveaway] = [data2giveaway(data) for data in giveaway_datas]
+        giveaways: list[Giveaway] = [data2giveaway(data) for data in all_giveaway_data]
         _SteamGiftsClient._LOGGER.info(f"获取到{len(giveaways)}个赠送")
         return giveaways
 
@@ -125,7 +124,7 @@ class _SteamGiftsClient:
 
     def _handle_response(self, inserting: bool, giveaway: Giveaway, response: Response) -> bool:
         """
-        解析参赠响应，更新赠送状态，打印相应日志
+        解析参赠响应，更新赠送状态，打印日志
         :param inserting: 是否参加
         :param giveaway: 赠送对象
         :param response: 响应对象
@@ -212,7 +211,7 @@ class _SteamGiftsClient:
         config = ConfigIO.load()
         phpsessid: str | None = config.get("PHPSESSID")
         old_phpsessid = self._client.get_cookie("PHPSESSID", domain=".www.steamgifts.com", path="/")
-        if phpsessid and old_phpsessid!= phpsessid:
+        if phpsessid and old_phpsessid != phpsessid:
             self._client.set_cookie("PHPSESSID", phpsessid, domain=".www.steamgifts.com", path="/")
             if not self._fetch_login_status():
                 _SteamGiftsClient._LOGGER.error(f'{ConfigIO.CONFIG_PATH}中配置的PHPSESSID: "{phpsessid}"无效')
@@ -249,12 +248,12 @@ class _SteamGiftsClient:
         self._client.set_cookie("PHPSESSID", session_id, domain=".www.steamgifts.com", path="/")
 
     @property
-    def login_status(self) -> bool:
-        return self._index_soup is not None and self._index_soup.select_one(SteamGiftsClient._NOT_LOGIN_SELECTOR) is None
+    def logged_in_steamgifts(self) -> bool:
+        return self._index_soup is not None and self._index_soup.select_one(_SteamGiftsClient._USERNAME_SELECTOR) is not None
 
     def _fetch_login_status(self):
         self._index_soup = self._fetch_index_soup()
-        return self.login_status
+        return self.logged_in_steamgifts
 
     @property
     def points(self) -> int:

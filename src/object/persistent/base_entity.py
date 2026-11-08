@@ -23,7 +23,7 @@ class IntPKMixin:
 
 
 class WonOrOwnedMixin:
-    """SQLAlchemy实体类继承此类，添加了won_or_owned字段"""
+    """SQLAlchemy实体类继承此类，添加了won_or_owned字段，用于表示Steam游戏（包）是否被用户赢得或已拥有，默认为False"""
     won_or_owned: Mapped[bool] = mapped_column(BOOLEAN, default=False, server_default=text("FALSE"), nullable=False)
 
     def __init__(self, won_or_owned: bool = False, **kwargs):
@@ -32,7 +32,7 @@ class WonOrOwnedMixin:
 
 
 class AvailableMixin:
-    """SQLAlchemy实体类继承此类，添加了available字段"""
+    """SQLAlchemy实体类继承此类，添加了available字段，用于表示实体类是否能正常从服务器获取，默认为True"""
     available: Mapped[bool] = mapped_column(BOOLEAN, default=True, server_default=text("TRUE"), nullable=False)
 
     def __init__(self, available: bool = True, **kwargs):
@@ -41,7 +41,7 @@ class AvailableMixin:
 
 
 class UpdateTimestampMixin:
-    """SQLAlchemy实体类继承此类，添加了update_timestamp字段"""
+    """SQLAlchemy实体类继承此类，添加了update_timestamp字段，用于表示实体类的更新时间，默认值为当前时间戳"""
     update_timestamp: Mapped[int] = \
         mapped_column(BIGINT, index=True, nullable=False, default=lambda: int(time.time()),
                       onupdate=lambda: int(time.time()), server_default=text("strftime('%s', 'now')"),

@@ -6,6 +6,7 @@ class IdNameDict(TypedDict):
     id: int
     name: str
 
+
 class UserData(TypedDict):
     """定义用户信息字典结构"""
     id: int

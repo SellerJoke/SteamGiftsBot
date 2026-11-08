@@ -319,12 +319,8 @@ class Bot:
     def _toggle_entered(self, giveaway: Giveaway) -> tuple[bool, SteamApp | SteamPackage | None]:
         original_won_or_owned: bool = giveaway.won_or_owned
         result: bool = self._steamgifts_client.toggle_entered(giveaway)
-        entity: SteamApp | SteamPackage | None = None
-        if original_won_or_owned != giveaway.won_or_owned:
-            if giveaway.app:
-                entity = giveaway.app
-            elif giveaway.package:
-                entity = giveaway.package
+        entity: SteamApp | SteamPackage | None = giveaway.app or giveaway.package \
+            if original_won_or_owned != giveaway.won_or_owned else None
         return result, entity
 
     @staticmethod

@@ -25,23 +25,23 @@ class _MethodMatcher(_RequestMatcher):
     """用于判断请求的方法是否匹配"""
 
     def __init__(self, method: str):
-        self.__method = method.upper()
+        self._method = method.upper()
 
     def match(self, request: Request) -> bool:
-        return request.method.upper() == self.__method
+        return request.method.upper() == self._method
 
 
 class _UrlRegexMatcher(_RequestMatcher):
     """用于判断url是否匹配正则表达式"""
 
     def __init__(self, url_pattern: str | re.Pattern[str]):
-        self.__pattern = url_pattern
+        self._pattern = url_pattern
 
     def match(self, request: Request) -> bool:
         url = request.url.host + request.url.path
-        if isinstance(self.__pattern, str):
-            return url.find(self.__pattern) != -1
-        return bool(self.__pattern.search(url))
+        if isinstance(self._pattern, str):
+            return url.find(self._pattern) != -1
+        return bool(self._pattern.search(url))
 
 
 class _ParamsMatcher(_RequestMatcher):
@@ -176,7 +176,6 @@ class Header:
         _HeadersPicker(
             "SteamPackageDetails",
             {
-                # 与Steam App请求头类似，这里的Accept设为text/html比较保险（未验证）
                 # "Accept": "application/json; charset=utf-8",
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 "Priority": "u=0, i",
