@@ -28,12 +28,12 @@ class CookieIO:
         """
         if not hasattr(cls, "__cookies"):
             cls.load()
-        if cls.__cookies != cookies or time.time() - cls.__save_time > cls.__COOKIE_SAVE_INTERVAL:
             cls.__cookies = cookies
             cls.__save_time = time.time()
             create_file_if_not_exists(cls.__COOKIE_PATH)
             with open(cls.__COOKIE_PATH, "wb") as file:
                 dill.dump(cls.__cookies, file)
+        if time.time() - cls._save_time > cls._COOKIE_SAVE_INTERVAL or not cls._cookie_equal(cls._cookies, cookies):
 
     @classmethod
     def load(cls) -> Cookies:
@@ -42,6 +42,15 @@ class CookieIO:
         with open(cls.__COOKIE_PATH, "rb") as file:
             cls.__cookies = Cookies(dill.load(file))
             return Cookies(cls.__cookies)
+
+    @staticmethod
+    def _cookie_equal(cookies1: Cookies, cookies2: Cookies) -> bool:
+        """判断两个Cookies是否相等"""
+        # noinspection PyPep8Naming,PyTypeChecker,PyUnresolvedReferences
+        cookieMap1 = {(c.domain, c.path, c.name): c.value for c in cookies1.jar}
+        # noinspection PyPep8Naming,PyTypeChecker,PyUnresolvedReferences
+        cookieMap2 = {(c.domain, c.path, c.name): c.value for c in cookies2.jar}
+        return cookieMap1 == cookieMap2
 
 
 if __name__ == '__main__':
