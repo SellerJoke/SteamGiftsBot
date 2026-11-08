@@ -116,7 +116,8 @@ class Header:
     _LOGGER: logging.Logger = NamedLogger()
 
     _COMMON_HEADERS: dict[str, str] = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                      "Chrome/142.0.5554.87 Safari/537.36",
         "Accept-Language": "zh-CN,zh;q=0.9,zh-TW;q=0.8,zh-HK;q=0.7,en-US;q=0.6,en;q=0.5",
         "Accept-Encoding": "gzip, deflate, br, zstd",
         "Sec-GPC": "1",
