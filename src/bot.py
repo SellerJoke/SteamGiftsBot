@@ -1,12 +1,12 @@
 import logging
-from typing import Iterable, Any, TypeVar
 import random
+from typing import Iterable, Any, TypeVar, cast
 
 from rich import box
 from rich.style import Style
 from rich.table import Table
 from rich.text import Text
-from sqlalchemy import update, insert
+from sqlalchemy import update, insert, bindparam, Table as SaTable
 
 from src.config.log import NamedLogger
 from src.object.auxiliary import IdName
@@ -376,22 +376,32 @@ class Bot:
 
     @staticmethod
     def _save_won_or_owned(won_or_owned_changed: set[SteamApp | SteamPackage]):
-        """保存won_or_owned字段改变的SteamApp或SteamPackage到数据库。"""
+        """只保存SteamApp或SteamPackage的won_or_owned（改变的）列到数据库，不保存其他字段。"""
         if not won_or_owned_changed:
             return
         app_fields = [
-            {"id": app.id, "won_or_owned": app.won_or_owned}
+            {"id_": app.id, "won_or_owned": app.won_or_owned}
             for app in won_or_owned_changed if isinstance(app, SteamApp)
         ]
         package_fields = [
-            {"id": package.id, "won_or_owned": package.won_or_owned}
+            {"id_": package.id, "won_or_owned": package.won_or_owned}
             for package in won_or_owned_changed if isinstance(package, SteamPackage)
         ]
         with db_session() as session, session.begin():
             if app_fields:
-                session.execute(update(SteamApp), app_fields)
+                app_table = cast(SaTable, SteamApp.__table__)
+                # stmt表达式中的update_timestamp=app_table.c.update_timestamp是用原本的update_timestamp列的值
+                # 来设置update_timestamp，确保update_timestamp列的值不会改变
+                stmt = update(app_table).where(app_table.c.id == bindparam('id_'))\
+                    .values(won_or_owned=bindparam('won_or_owned'),
+                            update_timestamp=app_table.c.update_timestamp)
+                session.execute(stmt, app_fields)
             if package_fields:
-                session.execute(update(SteamPackage), package_fields)
+                pkg_table = cast(SaTable, SteamPackage.__table__)
+                stmt = update(pkg_table).where(pkg_table.c.id == bindparam('id_'))\
+                    .values(won_or_owned=bindparam('won_or_owned'),
+                            update_timestamp=pkg_table.c.update_timestamp)
+                session.execute(stmt, package_fields)
 
     @staticmethod
     def _create_table() -> Table:
