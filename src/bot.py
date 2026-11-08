@@ -1,5 +1,6 @@
 import logging
 from typing import Iterable, Any, TypeVar
+import random
 
 from rich import box
 from rich.style import Style
@@ -20,6 +21,7 @@ from src.requests.steamgifts_client import SteamGiftsClient
 from src.util.convertor import giveaway2app_info, to_id_name, entities2dict, giveaway2package_info
 from src.util.exceptions import PauseNeededException
 from src.util.shared_objects import CONSOLE
+from src.util.time_util import wall_clock_sleep
 
 E = TypeVar("E", SteamApp, SteamPackage)
 
@@ -27,6 +29,7 @@ E = TypeVar("E", SteamApp, SteamPackage)
 class Bot:
     """SteamGiftsBot业务实体，此类负责参加/退出赠送的工作流程，包括从Steam获取App信息、从SteamGifts获取赠送信息、参加/退出赠送、更新数据库信息等操作"""
     _LOGGER: logging.Logger =  NamedLogger()
+    _WORK_INTERVAL_MINUTES: int = 50    # 每轮休眠的分钟数
 
     def __init__(self):
         self._steam_client = SteamClient()
@@ -40,24 +43,37 @@ class Bot:
         self._steamgifts_client.__exit__(exc_type, exc_val, exc_tb)
 
     def work(self):
-        """一轮参加/退出赠送的工作流程"""
-        CONSOLE.log(f"开始参加/退出赠送，SteamGifts点数：{self._steamgifts_client.points}")
-        # 从数据库获取未结束的赠送列表
-        queried_giveaways: list[Giveaway] = giveaway_io.list_open_giveaways()
-        # 从SteamGifts网站获取所有赠送列表
-        fetched_giveaways: list[Giveaway] = self._steamgifts_client.fetch_all_giveaways()
-        # 合并数据库中查询到的赠送列表和从SteamGifts网站获取到的赠送列表
-        all_giveaways = self._merge_and_update_giveaways(queried_giveaways, fetched_giveaways)
-        # 根据赠送的评价和中奖概率，参与或退出赠送
-        # 把所有赠送和其creator保存到数据库，不保存它关联的SteamApp和SteamPackage，因为在获取新SteamApp和SteamPackage时已经保存过了
-        Bot._save_giveaways(queried_giveaways, fetched_giveaways)
-        Bot._save_won_or_owned(won_or_owned_changed)
-        self._steamgifts_client.save_status()
+        """参加/退出赠送的循环工作流程"""
+        while True:
             Bot._LOGGER.info(f"工作流程开始，SteamGifts点数: {self._steamgifts_client.points}")
+            CONSOLE.log(f"开始参加/退出赠送，SteamGifts点数：{self._steamgifts_client.points}")
+            # 从数据库获取未结束的赠送列表
+            queried_giveaways: list[Giveaway] = giveaway_io.list_open_giveaways()
+            try:
+                # 从SteamGifts网站获取所有赠送列表
+                fetched_giveaways: list[Giveaway] = self._steamgifts_client.fetch_all_giveaways()
+                # 合并数据库中查询到的赠送列表和从SteamGifts网站获取到的赠送列表
+                all_giveaways = self._merge_and_update_giveaways(queried_giveaways, fetched_giveaways)
+                # 根据赠送的评价和中奖概率，参与或退出赠送
                 insert_count, delete_count, won_or_owned_changed_entities, e = self.insert_delete_entries(all_giveaways)
+                # 把所有赠送和其creator保存到数据库，不保存它关联的SteamApp和SteamPackage，因为在获取新SteamApp和SteamPackage时已经保存过了
+                Bot._save_giveaways(queried_giveaways, fetched_giveaways)
+                Bot._save_won_or_owned(won_or_owned_changed_entities)
+                self._steamgifts_client.save_status()
                 Bot._LOGGER.info(f"工作流程结束，参加{insert_count}个赠送，退出{delete_count}个赠送")
+                if insert_count > 0 or delete_count > 0:
+                    CONSOLE.log(f"本轮共参加{insert_count}个赠送，退出{delete_count}个赠送")
+                else:
+                    CONSOLE.log("本轮未参加/退出任何赠送")
+                if e:
+                    raise e
+                sleep_minutes = round(Bot._WORK_INTERVAL_MINUTES * (1 + random.uniform(-0.2, 0.2)))
+            except PauseNeededException as e:
+                sleep_minutes = e.pause_seconds // 60
                 Bot._LOGGER.warning(e.reason)
             Bot._LOGGER.info(f"休眠{sleep_minutes}分钟")
+            CONSOLE.log(f"休眠{sleep_minutes}分钟", end="\n\n")
+            wall_clock_sleep(sleep_minutes * 60)
 
     def _merge_and_update_giveaways(self, local_giveaways: Iterable[Giveaway], fetched_giveaways: list[Giveaway]) -> \
             list[Giveaway]:
