@@ -3,11 +3,9 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Mapped, relationship
 
-from src.object.auxiliary import IdName
 from src.object.persistent.base_entity import Base, IntPKMixin, NameMixin, UpdateTimestampMixin, AvailableMixin, \
     WonOrOwnedMixin
 from src.object.persistent.package_app import PACKAGE_APP
-from src.util.convertor import to_id_name
 
 if TYPE_CHECKING:
     from src.object.persistent.steam_app import SteamApp
@@ -30,7 +28,7 @@ class SteamPackage(IntPKMixin, NameMixin, WonOrOwnedMixin, AvailableMixin, Updat
         relationship(primaryjoin="Giveaway.package_id == SteamPackage.id", cascade="all, delete-orphan",
                      back_populates="package", lazy="noload")
 
-    def __init__(self, *, id_: int, name: str, app_infos: list[IdName], won_or_owned: bool = False, available: bool = True,
+    def __init__(self, *, id_: int, name: str, appids: list[int], won_or_owned: bool = False, available: bool = True,
                  update_timestamp: int = None):
         super().__init__(id=id_, won_or_owned=won_or_owned, available=available, update_timestamp=update_timestamp)
         self.name = name
@@ -38,16 +36,17 @@ class SteamPackage(IntPKMixin, NameMixin, WonOrOwnedMixin, AvailableMixin, Updat
 
     def __repr__(self):
         return f"<{self.__class__.__name__}>(id={self.id}, name={self.name}, won_or_owned={self.won_or_owned}, "\
-                f"available={self.available}, app_infos={self.app_infos}, update_timestamp={self.update_timestamp})>"
+                f"available={self.available}, appids={self.appids}, update_timestamp={self.update_timestamp})>"
 
     @property
-    def app_infos(self) -> list[IdName]:
-        """关联的Steam App的id和名字列表"""
-        return self._app_infos if hasattr(self, "_app_infos") else [to_id_name(app) for app in self.apps]
+    def appids(self) -> list[int]:
+        """关联的Steam App的id列表"""
+        return self._appids if hasattr(self, "_appids") else \
+            [app.id for app in self.apps] if hasattr(self, "apps") else []
 
-    @app_infos.setter
-    def app_infos(self, app_infos: list[IdName]):
-        self._app_infos = app_infos
+    @appids.setter
+    def appids(self, appids: list[int]):
+        self._appids = appids
 
     @property
     def wilson_score(self) -> float:

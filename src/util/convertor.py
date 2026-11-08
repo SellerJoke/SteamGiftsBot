@@ -1,14 +1,12 @@
-from typing import Any, Iterable, TYPE_CHECKING
+from typing import Any, Iterable
 
 from src.object.auxiliary import IdName
 from src.object.persistent.base_entity import T
 from src.object.persistent.giveaway import Giveaway
 from src.object.persistent.steam_app import SteamApp
+from src.object.persistent.steam_package import SteamPackage
 from src.object.persistent.user import User
-from src.object.value import GiveawayData, UserData, IdNameDict
-
-if TYPE_CHECKING:
-    from src.object.persistent.steam_package import SteamPackage
+from src.object.value import GiveawayData, UserData
 
 
 def data2giveaway(data: GiveawayData) -> Giveaway:
@@ -27,33 +25,13 @@ def data2user(data: UserData) -> User:
     return User(id=data["id"], steam_id=data["steam_id"], username=data["username"])
 
 
-def giveaway2app_info(giveaway: Giveaway) -> IdName:
-    if giveaway.app_id is None:
-        raise Exception("giveaway.app_id不能为空")
-    if giveaway.name is None:
-        raise Exception("giveaway.name不能为空")
-    return IdName(id=giveaway.app_id, name=giveaway.name)
-
-
-def giveaway2package_info(giveaway: Giveaway) -> IdName:
-    if giveaway.package_id is None:
-        raise Exception("giveaway.package_id不能为空")
-    if giveaway.name is None:
-        raise Exception("giveaway.name不能为空")
-    return IdName(id=giveaway.package_id, name=giveaway.name)
+def data_list2packages(data_list: list[dict[str, Any]]) -> list[SteamPackage]:
+    return [SteamPackage(id_=data["packageid"], name=data["name"], appids=data["appids"]) for data in data_list]
 
 
 def to_id_name(has_id_name: SteamApp | SteamPackage) -> IdName:
     # noinspection PyTypeChecker
     return IdName(id=has_id_name.id, name=has_id_name.name)
-
-
-def data2id_name(data: IdNameDict) -> IdName:
-    return IdName(id=data["id"], name=data["name"])
-
-
-def data2id_name_list(data_list: list[IdNameDict]) -> list[IdName]:
-    return [data2id_name(data) for data in data_list]
 
 
 def entities2dict(entities: Iterable[T]) -> list[dict[str, Any]]:

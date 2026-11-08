@@ -1,5 +1,8 @@
 import logging
-from typing import Iterable, Any, Literal
+import re
+from typing import Any, Collection
+
+from httpx import Response
 
 from src.config.log import NamedLogger
 from src.object.auxiliary import IdName
@@ -9,19 +12,31 @@ from src.object.persistent.steam_app import SteamApp
 from src.object.persistent.steam_package import SteamPackage
 # noinspection PyUnusedImports
 from src.object.persistent.user import User
-from src.util.convertor import data2id_name_list
 from src.requests.non_browser_client import NON_BROWSER_CLIENT
+from src.util.convertor import data_list2packages
 
 
 class _SteamClient:
     """与Steam进行请求交互的客户端"""
-    _DETAILS_URLS = {
-        "app": "https://store.steampowered.com/api/appdetails",
-        "package": "https://store.steampowered.com/api/packagedetails",
-    }
-    _APP_VIEWS_URL = "https://store.steampowered.com/appreviews/{}"
-    _APP_VIEWS_PARAMS = {"json": 1, "num_per_page": 0, "language": "all", "review_type": "all", "purchase_type": "all"}
     _LOGGER: logging.Logger = NamedLogger()
+    _APP_HEADER_URLS = [
+        "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{}/header.jpg",
+        "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{}/header.jpg",
+        "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{}/header.jpg",
+        "https://cdn.akamai.steamstatic.com/steam/apps/{}/header.jpg",
+        "https://cdn.cloudflare.steamstatic.com/steam/apps/{}/header.jpg",
+        "https://cdn.fastly.steamstatic.com/steam/apps/{}/header.jpg",
+        "https://steamcdn-a.akamaihd.net/steam/apps/{}/header.jpg",
+        "https://media.steampowered.com/steam/apps/{}/header.jpg"
+    ]   # 获取Steam App封面图片的URL，用于判断Steam App是否存在
+    _PLAYER_COUNT_URL = 'https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/'    # 获取Steam App当前玩家数，辅助判断Steam App是否存在
+    _COMMUNITY_URL = "https://steamcommunity.com/app/{}/"    # Steam App社区页面，用于获取Steam App的name字段
+    _APP_DETAILS_URL = "https://store.steampowered.com/api/appdetails"  # 获取Steam App详情，限流200次/5分钟
+    _APP_VIEWS_URL = "https://store.steampowered.com/ajaxappreviews/{}" # 获取Steam App评价
+    _PACKAGES_DETAILS_URL = "https://store.steampowered.com/actions/ajaxresolvepackages"    # 批量获取Steam Package详情，一次最多获取200个
+    _PACKAGE_CHUNK_SIZE: int = 200
+    _COUNTRY_CODES = ("cn", "hk", "mo", "tw", "sg", "us")
+    _DETAILS_PARAMS = {'l': 'schinese'}
 
     def __init__(self):
         self._client = NON_BROWSER_CLIENT
@@ -32,84 +47,159 @@ class _SteamClient:
     def __exit__(self, exc_type, exc_val, exc_tb):
         self._client.close()
 
-    def fetch_steam_app(self, id_name: IdName) -> SteamApp:
+    def fetch_steam_app(self, id_or_id_name: int | IdName) -> SteamApp | None:
         """
-        获取Steam App信息信息
-        :param id_name: Steam App ID和名字
-        :return: Steam App信息
+        获取Steam App详情
+        :param id_or_id_name: Steam App ID或名字对象
+        :return: Steam App详情
         """
-        app_id = id_name.id
-        name = id_name.name
-        name_id = f"<{name}>[{app_id}]"
-        data = self._fetch_details("app", app_id)
-        if data:
-            app_details = data[str(app_id)]["data"]
-            steam_app = SteamApp(id=app_id, name=app_details["name"], type=app_details["type"])
-        else:
-            steam_app = SteamApp(id=app_id, name=name, available=False)
-
-        response = self._client.get(SteamClient._APP_VIEWS_URL.format(app_id), params=SteamClient._APP_VIEWS_PARAMS)
-        if response.is_success:
-            data = response.json()
-            if data["success"] == 1:
-                steam_app.total_positive = data["query_summary"]["total_positive"]
-                steam_app.total_reviews = data["query_summary"]["total_reviews"]
-                return steam_app
-        steam_app.total_positive = 0
-        steam_app.total_reviews = 0
-        steam_app.available = False
+        id_, name = id_or_id_name if isinstance(id_or_id_name, IdName) else (id_or_id_name, None)
+        app_views = self._fetch_app_views(id_)
+        if not app_views:
+            if not name:
+                name = self._fetch_app_name(id_)
+                if name is None:
+                    if not self._check_app_exists(id_):
                         _SteamClient._LOGGER.warning(f"未能获取Steam App-{id_}评价：该App不存在或已删除")
+                        return None
+            steam_app = SteamApp(id=id_, name=name, total_positive=0, total_reviews=0, available=False)
             _SteamClient._LOGGER.warning(f"未能获取Steam App-{id_}评价：该App已从Steam商店删除，将以{steam_app}保存到数据库中")
+            return steam_app
+        total_positive = app_views["query_summary"]["total_positive"]
+        total_reviews = app_views["query_summary"]["total_reviews"]
+        app_details = self._fetch_app_details(id_)
+        if not app_details:
+            if not name:
+                name = self._fetch_app_name(id_)
+            steam_app = SteamApp(id=id_, name=name, total_positive=total_positive, total_reviews=total_reviews,
+                                 available=False)
             _SteamClient._LOGGER.warning(f"未能获取Steam App-{id_}详情：该App已从Steam商店删除，将以{steam_app}保存到数据库中")
+            return steam_app
+        steam_app = SteamApp(id=id_, name=app_details["name"], type=app_details["type"], total_positive=total_positive,
+                             total_reviews=total_reviews)
         _SteamClient._LOGGER.info(f"成功获取{steam_app}")
         return steam_app
 
-    def fetch_steam_apps(self, app_infos: Iterable[IdName]) -> list[SteamApp]:
-        return [self.fetch_steam_app(app_info) for app_info in app_infos]
+    def fetch_steam_apps(self, id_or_id_names: Collection[int | IdName]) -> list[SteamApp]:
+        """
+        批量获取Steam App详情
+        :param id_or_id_names: Steam App ID和名字的集合
+        :return: Steam App详情列表
+        """
+        if not id_or_id_names:
+            return []
+        steam_apps: list[SteamApp] = [
+            app for id_or_id_name in id_or_id_names if (app := self.fetch_steam_app(id_or_id_name)) is not None
+        ]
+        ids: list[int] = [
+            id_or_id_name.id if isinstance(id_or_id_name, IdName) else id_or_id_name for id_or_id_name in id_or_id_names
+        ]
+        _SteamClient._LOGGER.info(f"批量请求Steam App {ids}，获取到{len(steam_apps)}/{len(id_or_id_names)}个实体类")
+        return steam_apps
 
-    def fetch_steam_package(self, id_name: IdName) -> SteamPackage:
+    def fetch_steam_packages(self, id_or_id_names: Collection[int | IdName]) -> list[SteamPackage]:
         """
-        获取Steam Package信息信息
-        :param id_name: Steam Package ID和名字
-        :return: Steam Package信息
+        批量获取Steam Package详情
+        :param id_or_id_names: Steam Package ID和名字的集合
+        :return: Steam Package详情列表
         """
-        logger: logging.Logger = SteamClient.LOGGER.getChild(SteamClient.fetch_steam_package.__name__)
-        package_id = id_name.id
-        name = id_name.name
-        name_id = f"<{name}>[{package_id}]"
-        data = self._fetch_details("package", package_id)
-        if not data:
-            logger.warning(f"获取Steam Package {name_id}失败：不存在或已删除")
-            return SteamPackage(id_=package_id, name=name, app_infos=[], available=False)
-        package_details = data[str(package_id)]["data"]
-        steam_package = SteamPackage(id_=package_id, name=package_details["name"],
-                                     app_infos=data2id_name_list(package_details["apps"]))
-        logger.info(f"成功获取{steam_package}")
-        return steam_package
+        if not id_or_id_names:
+            return []
+        ids: list[int] = [
+            id_or_id_name.id if isinstance(id_or_id_name, IdName) else id_or_id_name for id_or_id_name in id_or_id_names
+        ]
+        all_steam_packages: list[SteamPackage] = []
+        for i in range(0, len(ids), _SteamClient._PACKAGE_CHUNK_SIZE):
+            not_retrieved_ids: list[int] = ids[i: i + _SteamClient._PACKAGE_CHUNK_SIZE]
+            params: dict[str, Any] = {"packageids": ','.join(map(str, not_retrieved_ids))} | _SteamClient._DETAILS_PARAMS
+            for cc in _SteamClient._COUNTRY_CODES:
+                params['cc'] = cc
+                response = self._client.get(_SteamClient._PACKAGES_DETAILS_URL, params=params)
+                if response.is_success:
+                    data_list: list[dict[str, Any]] = response.json()
+                    if not data_list:
+                        continue
+                    current_packages: list[SteamPackage] = data_list2packages(data_list)
+                    all_steam_packages.extend(current_packages)
+                    if len(data_list) == len(not_retrieved_ids):
+                        break
+                    retrieved_ids: set[int] = {p.id for p in current_packages}
+                    not_retrieved_ids = [id_ for id_ in not_retrieved_ids if id_ not in retrieved_ids]
+                    params["packageids"] = ','.join(map(str, not_retrieved_ids))
+        retrieved_ids: set[int] = {p.id for p in all_steam_packages}
+        not_retrieved_packages: list[SteamPackage] = []
+        for id_or_id_name in id_or_id_names:
+            if isinstance(id_or_id_name, int):
+                continue
+            id_, name = id_or_id_name
+            if id_ not in retrieved_ids:
+                not_retrieved_packages.append(SteamPackage(id_=id_, name=name, appids=[], available=False))
+        all_steam_packages.extend(not_retrieved_packages)
+        _SteamClient._LOGGER.info(f"批量请求Steam Package {ids}，获取到{len(all_steam_packages)}/{len(ids)}个详情\n"
+                                 f"{'\n'.join(map(str, all_steam_packages))}")
+        return all_steam_packages
 
-    def fetch_steam_packages(self, package_infos: Iterable[IdName]) -> list[SteamPackage]:
-        return [self.fetch_steam_package(package_info) for package_info in package_infos]
-
-    def _fetch_details(self, category: Literal["app", "package"], id_: int,
-                       country_codes: Iterable[str] = ("cn", "hk", "mo", "tw", "sg", "us")) -> dict[str, Any] | None:
+    def _fetch_app_details(self, id_: int) -> dict[str, Any] | None:
         """
-        依次使用country_codes中的值作为cc参数和id_参数查询Steam app或package详情，返回第一个成功的响应的json数据，如果不成功则返回None
-        :param category: 要查询的Steam信息类别，只能是app或package
-        :param id_: 要查询app或package的id
-        :param country_codes: 用于切换区域的参数
-        :return: Steam API响应的json数据
+        获取Steam App的详情
+        :param id_: Steam App ID
+        :return: Steam App详情
         """
-        if category not in SteamClient._DETAILS_URLS:
-            raise ValueError(f"category必须为{list(SteamClient._DETAILS_URLS.keys())}中的一个")
-        url = SteamClient._DETAILS_URLS[category]
-        params: dict[str, Any] = {f"{category}ids": id_}
-        for cc in country_codes:
+        params: dict[str, Any] = {"appids": id_} | _SteamClient._DETAILS_PARAMS
+        for cc in _SteamClient._COUNTRY_CODES:
             params["cc"] = cc
-            response = self._client.get(url, params=params)
+            response = self._client.get(_SteamClient._APP_DETAILS_URL, params=params)
             if response.is_success:
                 data = response.json()
-                if data[str(id_)]["success"]:
-                    return data
+                id_str = str(id_)
+                if data[id_str]["success"]:
+                    return data[id_str]["data"]
+                _SteamClient._LOGGER.warning(f"获取Steam App {id_}@{cc}详情失败：在{cc}地区不允许访问、不存在或已删除")
+        return None
+
+    def _fetch_app_views(self, id_: int) -> dict[str, Any] | None:
+        """
+        获取Steam App的评价数据
+        :param id_: Steam App ID
+        :return: Steam App评价数据
+        """
+        url: str = _SteamClient._APP_VIEWS_URL.format(id_)
+        response: Response = self._client.get(url)
+        if response.is_success:
+            data = response.json()
+            if data["success"] == 1:
+                return data
+        return None
+
+    def _check_app_exists(self, id_: int) -> bool:
+        """
+        检查id对应的Steam App是否存在
+        :param id_: Steam App ID
+        :return: Steam App是否存在
+        """
+        for header_url in _SteamClient._APP_HEADER_URLS:
+            response: Response = self._client.head(header_url.format(id_))
+            if (response.status_code == 200 or response.status_code == 304) and \
+                    'image/' in response.headers['Content-Type']:
+                return True
+        params = {'appid': id_}
+        response: Response = self._client.get(_SteamClient._PLAYER_COUNT_URL, params=params)
+        return response.status_code == 200 and response.json()['response']['result'] == 1
+
+    def _fetch_app_name(self, id_: int) -> str | None:
+        """
+        获取Steam App的名字
+        :param id_: Steam App ID
+        :return: Steam App的名字
+        """
+        url: str = _SteamClient._COMMUNITY_URL.format(id_)
+        response: Response = self._client.get(url)
+        if response.is_success:
+            data: str = response.text
+            regex: re.Pattern = re.compile(r'<title>.+:: (.*)</title>')
+            match: re.Match | None = regex.search(data)
+            if match:
+                return match.group(1)
         return None
 
 STEAM_CLIENT: _SteamClient = _SteamClient()
