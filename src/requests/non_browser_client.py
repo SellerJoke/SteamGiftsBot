@@ -207,7 +207,7 @@ class _NonBrowserClient(Client):
         response_text = f"\n{'-' * 7}响应体开始{'-' * 7}\n{response.text}\n{'-' * 7}响应体结束{'-' * 7}" \
             if response.content else ""
         if response.is_success:
-            CookieIO.save(response.cookies)
+            CookieIO.save(super().cookies)
         elif status_code == 302:
             _NonBrowserClient._LOGGER.info(f"{method_url_code} 重定向到{response.headers['location']}")
         elif status_code == 403:
