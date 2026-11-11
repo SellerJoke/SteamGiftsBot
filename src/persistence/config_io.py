@@ -13,7 +13,7 @@ class ConfigIO:
     CONFIG_PATH: Path = ROOT_DIR / "resources/config.yml"
     _DEFAULT_CONFIG: dict[str, Any] = {
         "logging": {
-            "destination": ["file"],
+            "destinations": ["file"],
             "level": "INFO",
             "show-sql": True,
             "debug": True,
