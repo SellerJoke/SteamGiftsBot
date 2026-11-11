@@ -36,7 +36,16 @@ class _SteamClient:
     _PACKAGES_DETAILS_URL = "https://store.steampowered.com/actions/ajaxresolvepackages"    # 批量获取Steam Package详情，一次最多获取200个
     _PACKAGE_CHUNK_SIZE: int = 200
     _COUNTRY_CODES = ("cn", "hk", "mo", "tw", "sg", "us")
-    _DETAILS_PARAMS = {'l': 'schinese'}
+    _RESPONSE_LANGUAGE_PARAM = {'l': 'schinese'}
+    _APP_VIEWS_PARAMS: dict[str, str] = {
+        'day_range': '0',   # 查询最近若干天的评价，0表示不限制时间
+        'filter_offtopic_activity': '0',    # 是否过滤离题评价，0表示不过滤，1表示过滤
+        'purchase_type': 'all', # 评价者的购买方式，all表示所有，steam表示Steam购买，non_steam_purchase表示非Steam购买
+        'use_review_quality': '0',  # 是否将垃圾评论放其他评论后面，0表示按照投票权重排序，1表示将垃圾评论放其他评论后面
+        'language': 'all',  # 评价撰写的语言，使用“,”分隔，all表示所有语言
+        'num_per_page': '1',    # 每页评价数量，1表示获取1页仅显示1条评价，这里使用1条评价是因为不需要获取具体评价，而1是这个参数的最小值
+        'l': 'schinese',    # 响应内容显示的语言，schinese表示简体中文
+    }
 
     def __init__(self):
         self._client = NON_BROWSER_CLIENT
@@ -111,7 +120,8 @@ class _SteamClient:
         all_steam_packages: list[SteamPackage] = []
         for i in range(0, len(ids), _SteamClient._PACKAGE_CHUNK_SIZE):
             not_retrieved_ids: list[int] = ids[i: i + _SteamClient._PACKAGE_CHUNK_SIZE]
-            params: dict[str, Any] = {"packageids": ','.join(map(str, not_retrieved_ids))} | _SteamClient._DETAILS_PARAMS
+            params: dict[str, Any] = {"packageids": ','.join(map(str, not_retrieved_ids))} | \
+                                     _SteamClient._RESPONSE_LANGUAGE_PARAM
             for cc in _SteamClient._COUNTRY_CODES:
                 params['cc'] = cc
                 response = self._client.get(_SteamClient._PACKAGES_DETAILS_URL, params=params)
@@ -145,7 +155,7 @@ class _SteamClient:
         :param id_: Steam App ID
         :return: Steam App详情
         """
-        params: dict[str, Any] = {"appids": id_} | _SteamClient._DETAILS_PARAMS
+        params: dict[str, Any] = {"appids": id_} | _SteamClient._RESPONSE_LANGUAGE_PARAM
         for cc in _SteamClient._COUNTRY_CODES:
             params["cc"] = cc
             response = self._client.get(_SteamClient._APP_DETAILS_URL, params=params)
@@ -164,11 +174,9 @@ class _SteamClient:
         :return: Steam App评价数据
         """
         url: str = _SteamClient._APP_VIEWS_URL.format(id_)
-        response: Response = self._client.get(url)
-        if response.is_success:
-            data = response.json()
-            if data["success"] == 1:
-                return data
+        response: Response = self._client.get(url, params=_SteamClient._APP_VIEWS_PARAMS)
+        if response.is_success and (data := response.json())['success'] == 1:
+            return data
         return None
 
     def _check_app_exists(self, id_: int) -> bool:
