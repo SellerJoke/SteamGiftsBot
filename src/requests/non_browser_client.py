@@ -25,7 +25,7 @@ from src.persistence.cookie_io import CookieIO
 from src.requests.header import Header
 from src.util.exceptions import PauseNeededException
 from src.util.file import create_file_if_not_exists
-from src.util.meta import ApiThrottle, retry_on_exception, retry_on_502, delay_random
+from src.util.meta import ApiThrottle, retry_on_exception, retry_on_502_503, delay_random
 
 
 _OCCASIONAL_EXCEPTION_PAUSE_SECONDS: int = 1
@@ -37,7 +37,7 @@ class _NonBrowserClient(Client):
     _PEM_PATH: Path = ROOT_DIR / "resources/temp/system_ca.pem"
     _CERTIFICATION_EXPIRATION: int = 24 * 60 * 60
     _PAUSE_MINUTES_429: int = 10
-    _PAUSE_SECONDS_502: int = 5
+    _PAUSE_SECONDS_502_503: int = 5
     _PAUSE_SECONDS_520: int = 60
     _PAUSE_HOURS_521: int = 6   # 网站维护时暂停访问6小时
 
@@ -98,7 +98,7 @@ class _NonBrowserClient(Client):
 
     @override
     @delay_random(2)
-    @retry_on_502
+    @retry_on_502_503
     @retry_on_exception(exceptions=ConnectError, sleep_interval=_CONNECTION_EXCEPTION_PAUSE_SECONDS)
     @retry_on_exception(exceptions=(TimeoutException, RequestException), sleep_interval=_OCCASIONAL_EXCEPTION_PAUSE_SECONDS)
     def get(self, url: URL | str, *, params: QueryParamTypes | None = None, headers: HeaderTypes | None = None,
@@ -122,7 +122,7 @@ class _NonBrowserClient(Client):
 
     @override
     @delay_random(2)
-    @retry_on_502
+    @retry_on_502_503
     @retry_on_exception(exceptions=ConnectError, sleep_interval=_CONNECTION_EXCEPTION_PAUSE_SECONDS)
     @retry_on_exception(exceptions=(TimeoutException, RequestException), sleep_interval=_OCCASIONAL_EXCEPTION_PAUSE_SECONDS)
     def post(self, url: URL | str, *, content: RequestContent | None = None, data: RequestData | None = None,
@@ -159,7 +159,7 @@ class _NonBrowserClient(Client):
 
     @override
     @delay_random(2)
-    @retry_on_502
+    @retry_on_502_503
     @retry_on_exception(exceptions=ConnectError, sleep_interval=_CONNECTION_EXCEPTION_PAUSE_SECONDS)
     @retry_on_exception(exceptions=(TimeoutException, RequestException), sleep_interval=_OCCASIONAL_EXCEPTION_PAUSE_SECONDS)
     def head(self, url: URL | str, *, params: QueryParamTypes | None = None, headers: HeaderTypes | None = None,
@@ -217,8 +217,13 @@ class _NonBrowserClient(Client):
             _NonBrowserClient._LOGGER.error(f"{method_url_code} 访问频率过高，已被网站禁止访问")
             raise PauseNeededException(_NonBrowserClient._PAUSE_MINUTES_429 * 60, f'访问{host}频率过高，已被网站禁止访问')
         elif status_code == 502:
-            _NonBrowserClient._LOGGER.error(f"{method_url_code} 休眠{_NonBrowserClient._PAUSE_SECONDS_502}秒{response_text}")
-            time.sleep(_NonBrowserClient._PAUSE_SECONDS_502)
+            _NonBrowserClient._LOGGER\
+                .warning(f"{method_url_code} 休眠{_NonBrowserClient._PAUSE_SECONDS_502_503}秒{response_text}")
+            time.sleep(_NonBrowserClient._PAUSE_SECONDS_502_503)
+        elif status_code == 503:
+            _NonBrowserClient._LOGGER\
+                .warning(f"{method_url_code} 休眠{_NonBrowserClient._PAUSE_SECONDS_502_503}秒{response_text}")
+            time.sleep(_NonBrowserClient._PAUSE_SECONDS_502_503)
         elif status_code == 520:
             soup = BeautifulSoup(response.content, "html.parser")
             message: Tag | None = soup.select_one("div.description")

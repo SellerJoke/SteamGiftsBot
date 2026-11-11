@@ -152,13 +152,13 @@ def retry_on_exception(exceptions: type[Exception] | tuple[type[Exception], ...]
     return decorator
 
 
-def retry_on_502(func):
-    """装饰器：在收到502响应后再次请求，此装饰器仅能应用于返回httpx.Response的函数"""
+def retry_on_502_503(func):
+    """装饰器：在收到502或503响应后再次请求，此装饰器仅能应用于返回httpx.Response的函数"""
     @wraps(func)
     def wrapper(*args, **kwargs):
         while True:
             response = func(*args, **kwargs)
-            if response.status_code != 502:
+            if response.status_code != 502 and response.status_code != 503:
                 return response
 
     return wrapper
