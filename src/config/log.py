@@ -83,7 +83,7 @@ class NamedLogger:
         return getattr(self._logger, name)
 
 
-def setup_logging():
+def _setup_logging():
     """配置日志"""
     config: dict[str, Any] = ConfigIO.load()
     log_config: dict[str, Any] = config.get("logging", {})
@@ -103,10 +103,16 @@ def setup_logging():
         logging.getLogger("src").setLevel(logging.DEBUG)
 
 
-def setup_console():
-    # 禁用命令行的快速编辑（QuickEdit）模式和插入（Insert）模式，以免鼠标选中控制台内容导致应用暂停
+def _setup_console():
+    """配置控制台行为：禁用命令行的快速编辑（QuickEdit）模式和插入（Insert）模式，以免鼠标选中控制台内容导致应用暂停"""
     if sys.platform == "win32":
         kernel32 = ctypes.windll.kernel32
+        # noinspection PyUnresolvedReferences
+        if kernel32.GetConsoleOutputCP() != 65001:  # 返回 0 表示当前进程没有附加控制台
+            # noinspection PyUnresolvedReferences
+            kernel32.SetConsoleOutputCP(65001)  # CP_UTF8：输出代码页
+            # noinspection PyUnresolvedReferences
+            kernel32.SetConsoleCP(65001)  # 输入代码页（影响 input() 等读取）
         # noinspection PyUnresolvedReferences
         handle = kernel32.GetStdHandle(-10)  # STD_INPUT_HANDLE
         mode = ctypes.c_ulong()
@@ -115,3 +121,13 @@ def setup_console():
         # 清除 ENABLE_QUICK_EDIT_MODE (0x0040) 和 ENABLE_INSERT_MODE (0x0020)
         # noinspection PyUnresolvedReferences
         kernel32.SetConsoleMode(handle, mode.value & ~0x0040 & ~0x0020)
+
+
+def setup():
+    """应用初始化配置"""
+    # noinspection PyUnresolvedReferences
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    # noinspection PyUnresolvedReferences
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    _setup_console()
+    _setup_logging()
