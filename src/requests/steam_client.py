@@ -15,12 +15,14 @@ from src.object.persistent.user import User
 from src.requests.non_browser_client import NON_BROWSER_CLIENT
 from src.requests.util import is_steam_app_reviews_rate_limited, PAUSE_MINUTES_STEAM_API_LIMITED
 from src.util.convertor import data_list2packages
+from src.util.exceptions import PauseNeededException
 
 
 class _SteamClient:
     """与Steam进行请求交互的客户端"""
     _LOGGER: logging.Logger = NamedLogger()
     _APP_HEADER_URLS = [
+        "https://shared.st.dl.eccdnx.com/store_item_assets/steam/apps/{}/header.jpg",
         "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{}/header.jpg",
         "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{}/header.jpg",
         "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{}/header.jpg",
@@ -30,6 +32,17 @@ class _SteamClient:
         "https://steamcdn-a.akamaihd.net/steam/apps/{}/header.jpg",
         "https://media.steampowered.com/steam/apps/{}/header.jpg"
     ]   # 获取Steam App封面图片的URL，用于判断Steam App是否存在
+    _SUB_HEADER_URLS = [
+        "https://shared.st.dl.eccdnx.com/store_item_assets/steam/subs/{}/header_586x192.jpg",
+        "https://shared.akamai.steamstatic.com/store_item_assets/steam/subs/{}/header_586x192.jpg",
+        "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/subs/{}/header_586x192.jpg",
+        "https://shared.fastly.steamstatic.com/store_item_assets/steam/subs/{}/header_586x192.jpg",
+        "https://cdn.akamai.steamstatic.com/steam/subs/{}/header_586x192.jpg",
+        "https://cdn.cloudflare.steamstatic.com/steam/subs/{}/header_586x192.jpg",
+        "https://cdn.fastly.steamstatic.com/steam/subs/{}/header_586x192.jpg",
+        "https://steamcdn-a.akamaihd.net/steam/subs/{}/header_586x192.jpg",
+        "https://media.steampowered.com/steam/subs/{}/header_586x192.jpg"
+    ]   # 获取Steam Package封面图片的URL，用于判断Steam Package是否存在
     _PLAYER_COUNT_URL = 'https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/'    # 获取Steam App当前玩家数，辅助判断Steam App是否存在
     _COMMUNITY_URL = "https://steamcommunity.com/app/{}/"    # Steam App社区页面，用于获取Steam App的name字段
     _APP_DETAILS_URL = "https://store.steampowered.com/api/appdetails"  # 获取Steam App详情，限流200次/5分钟
@@ -140,11 +153,10 @@ class _SteamClient:
         retrieved_ids: set[int] = {p.id for p in all_steam_packages}
         not_retrieved_packages: list[SteamPackage] = []
         for id_or_id_name in id_or_id_names:
-            if isinstance(id_or_id_name, int):
-                continue
-            id_, name = id_or_id_name
+            id_, name = id_or_id_name if isinstance(id_or_id_name, IdName) else (id_or_id_name, None)
             if id_ not in retrieved_ids:
-                not_retrieved_packages.append(SteamPackage(id_=id_, name=name, appids=[], available=False))
+                if self._check_package_exists(id_):
+                    not_retrieved_packages.append(SteamPackage(id_=id_, name=name, appids=[], available=False))
         all_steam_packages.extend(not_retrieved_packages)
         _SteamClient._LOGGER.info(f"批量请求Steam Package {ids}，获取到{len(all_steam_packages)}/{len(ids)}个详情\n"
                                  f"{'\n'.join(map(str, all_steam_packages))}")
@@ -176,7 +188,7 @@ class _SteamClient:
         """
         url: str = _SteamClient._APP_VIEWS_URL.format(id_)
         response: Response = self._client.get(url, params=_SteamClient._APP_VIEWS_PARAMS)
-        if response.is_success and (data := response.json())['success'] == 1:
+        if response.status_code == 200 and (data := response.json())['success'] == 1:
             return data
         elif response.status_code == 403 and is_steam_app_reviews_rate_limited(response):
                 raise PauseNeededException(PAUSE_MINUTES_STEAM_API_LIMITED * 60,
@@ -215,6 +227,20 @@ class _SteamClient:
             if match:
                 return match.group(1)
         return None
+
+    def _check_package_exists(self, id_: int) -> bool:
+        """
+        检查id对应的Steam Package是否存在
+        :param id_: Steam Package ID
+        :return: Steam Package是否存在
+        """
+        for header_url in _SteamClient._SUB_HEADER_URLS:
+            response: Response = self._client.head(header_url.format(id_))
+            if (response.status_code == 200 or response.status_code == 304) and \
+                    'image/' in response.headers['Content-Type']:
+                return True
+        return False
+
 
 STEAM_CLIENT: _SteamClient = _SteamClient()
 
