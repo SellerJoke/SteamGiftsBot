@@ -22,7 +22,7 @@ class SteamPackage(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampM
     __tablename__ = "steam_package"
     __table_args__ = {'extend_existing': True}
 
-    name: Mapped[str] = mapped_column(VARCHAR(255), index=True, nullable=False)
+    name: Mapped[str | None] = mapped_column(VARCHAR(255), index=True)
 
     apps: Mapped[list[SteamApp]] = \
         relationship(secondary=PACKAGE_APP, primaryjoin="SteamPackage.id == package_app.c.package_id",
@@ -31,8 +31,8 @@ class SteamPackage(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampM
         relationship(primaryjoin="Giveaway.package_id == SteamPackage.id", cascade="all, delete-orphan",
                      back_populates="package", lazy="noload")
 
-    def __init__(self, *, id_: int, name: str, appids: list[int], won_or_owned: bool = False, available: bool = True,
-                 update_timestamp: int = None):
+    def __init__(self, *, id_: int, name: str | None, appids: list[int], won_or_owned: bool = False,
+                 available: bool = True, update_timestamp: int = None):
         super().__init__(id=id_, won_or_owned=won_or_owned, available=available, update_timestamp=update_timestamp)
         self.name = name
         self._appids: list[int] = appids

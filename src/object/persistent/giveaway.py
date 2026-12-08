@@ -86,12 +86,9 @@ class Giveaway(IntPKMixin, AvailableMixin, UpdateTimestampMixin, Base):
                f"available={self.available}, update_timestamp={self.update_timestamp})>"
 
     @property
-    def name(self) -> str:
+    def name(self) -> str | None:
         """赠送关联的游戏的名称"""
         if self.app:
-            if not hasattr(self.app, "name"):
-                raise Exception("赠送关联的Steam App未设置游戏名称")
-            # noinspection PyTypeChecker
             return self.app.name
         elif self.package:
             return self.package.name
