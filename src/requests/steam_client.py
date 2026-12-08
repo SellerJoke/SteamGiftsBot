@@ -194,7 +194,9 @@ class _SteamClient:
             if (response.status_code == 200 or response.status_code == 304) and \
                     'image/' in response.headers['Content-Type']:
                 return True
-        params = {'appid': id_}
+        # origin参数模仿真实浏览器调用（见SteamDatabase/BrowserExtension的FetchSteamApiCurrentPlayers）：
+        # 该接口只有在带origin=<Steam域>时才返回Access-Control-Allow-Origin，带上可使请求特征与实际调用一致
+        params = {'appid': id_, 'origin': 'https://store.steampowered.com'}
         response: Response = self._client.get(_SteamClient._PLAYER_COUNT_URL, params=params)
         return response.status_code == 200 and response.json()['response']['result'] == 1
 

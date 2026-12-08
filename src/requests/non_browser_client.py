@@ -81,10 +81,20 @@ class _NonBrowserClient(Client):
             }
         event_hooks = event_hooks_tmp
 
-        # impersonate="chrome142"：模拟Chrome浏览器142版本的TLS指纹
-        # curl_options={CurlOpt.CAINFO: _NonBrowserClient._ca_bundle()}：使用系统证书验证网站身份
-        transport = transport or \
-                    CurlTransport(impersonate="chrome142", curl_options={CurlOpt.CAINFO: _NonBrowserClient._ca_bundle()})
+        # impersonate="firefox147"：模拟Firefox浏览器147版本的TLS指纹
+        if not transport:
+            _NonBrowserClient._refresh_ca()
+            transport = CurlTransport(impersonate="firefox147", # 模拟Firefox浏览器147版本的TLS指纹
+                                      curl_options={
+                                          CurlOpt.CAINFO: str(_NonBrowserClient._PEM_PATH), # 使用系统证书验证网站身份
+                                          CurlOpt.CA_CACHE_TIMEOUT: 0,  # 禁用证书缓存，每次SSL握手都从本地读取证书
+                                          # curl_cffi 的 firefox147 指纹默认要求 ECH，
+                                          # libcurl 会先查 DNS 的 HTTPS(TYPE65) 记录取 ECHConfig，
+                                          # 本机 DNS 不响应此类查询，约 11 秒后才回退，
+                                          # 远超 httpx 默认 5 秒超时，导致所有请求超时
+                                          CurlOpt.ECH: "false",
+                                      }
+                                      )
 
         super().__init__(auth=auth, params=params, headers=headers, cookies=cookies, verify=verify, cert=cert,
                          trust_env=trust_env, http1=http1, http2=http2, proxy=proxy, mounts=mounts, timeout=timeout,
@@ -248,9 +258,11 @@ class _NonBrowserClient(Client):
             _NonBrowserClient._LOGGER.error(f"{method_url_code}{response_text}")
 
     @classmethod
-    def _ca_bundle(cls) -> str:
-        if cls._PEM_PATH.is_file() and time.time() - cls._PEM_PATH.stat().st_mtime < _NonBrowserClient._CERTIFICATION_EXPIRATION:
-            return str(cls._PEM_PATH)
+    def _refresh_ca(cls) -> bool:
+        """
+        重建此应用使用证书
+        :return: 如果本地缓存的证书与系统证书相同，则返回True，否则返回False
+        """
         create_file_if_not_exists(cls._PEM_PATH)
         system_certs = ssl.create_default_context().get_ca_certs(binary_form=True)
         pem_parts = []
@@ -259,8 +271,11 @@ class _NonBrowserClient(Client):
             lines = [b64[i:i + 64] for i in range(0, len(b64), 64)]
             pem_parts.append(f"-----BEGIN CERTIFICATE-----\n{'\n'.join(lines)}\n-----END CERTIFICATE-----")
         ca_content = "\n\n".join(pem_parts)
-        cls._PEM_PATH.write_text(ca_content, encoding="ascii")
-        return str(cls._PEM_PATH)
+        if cls._PEM_PATH.read_text(encoding="ascii") != ca_content:
+            cls._PEM_PATH.write_text(ca_content, encoding="ascii")
+            return True
+        return False
+
 
 NON_BROWSER_CLIENT: _NonBrowserClient = _NonBrowserClient()
 
