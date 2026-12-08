@@ -1,0 +1,19 @@
+[project]
+name = "steamgifts-bot"
+version = "1.0.0"
+description = "基于Python的SteamGifts机器人，用于自动参与SteamGifts网站的赠送。"
+readme = "README.md"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "httpx-curl-cffi==0.1.7",
+    "httpx",
+    "curl-cffi",
+    "h2==4.4.1",
+    "brotli==1.2.1",
+    "zstandard==0.26.0",
+    "beautifulsoup4==4.15.0",
+    "SQLAlchemy==2.1.10",
+    "dill==0.4.1",
+    "pyyaml==6.0.4",
+    "rich==15.0.0",
+]
