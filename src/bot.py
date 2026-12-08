@@ -1,8 +1,10 @@
 import logging
 import random
 from typing import Iterable, Any, TypeVar, cast
+from datetime import datetime, timedelta
 
 from rich import box
+from rich.cells import cell_len, set_cell_size
 from rich.style import Style
 from rich.table import Table
 from rich.text import Text
@@ -24,6 +26,7 @@ from src.util.shared_objects import CONSOLE
 from src.util.time_util import wall_clock_sleep
 
 E = TypeVar("E", SteamApp, SteamPackage)
+_GAME_NAME_WIDTH: int = 30
 
 
 class Bot:
@@ -61,18 +64,26 @@ class Bot:
                 Bot._save_won_or_owned(won_or_owned_changed_entities)
                 self._steamgifts_client.save_status()
                 Bot._LOGGER.info(f"工作流程结束，参加{insert_count}个赠送，退出{delete_count}个赠送")
-                if insert_count > 0 or delete_count > 0:
-                    CONSOLE.log(f"本轮共参加{insert_count}个赠送，退出{delete_count}个赠送")
+                if insert_count > 0:
+                    if delete_count > 0:
+                        message: str = f"本轮参加{insert_count}个赠送，退出{delete_count}个赠送"
+                    else:
+                        message = f"本轮参加{insert_count}个赠送"
+                elif delete_count > 0:
+                    message = f"本轮退出{delete_count}个赠送"
                 else:
-                    CONSOLE.log("本轮未参加/退出任何赠送")
+                    message = "本轮未参加/退出任何赠送"
                 if e:
                     raise e
                 sleep_minutes = round(Bot._WORK_INTERVAL_MINUTES * (1 + random.uniform(-0.2, 0.2)))
             except PauseNeededException as e:
                 sleep_minutes = e.pause_seconds // 60
-                Bot._LOGGER.warning(e.reason)
+                message = e.reason
+                Bot._LOGGER.warning(message)
             Bot._LOGGER.info(f"休眠{sleep_minutes}分钟")
-            CONSOLE.log(f"休眠{sleep_minutes}分钟", end="\n\n")
+            CONSOLE.log(f"{message}，休眠{sleep_minutes}分钟，下轮开始时间："
+                        f"{(datetime.now() + timedelta(minutes=sleep_minutes)).strftime('%Y-%m-%d %H:%M')}",
+                        end="\n\n")
             wall_clock_sleep(sleep_minutes * 60)
 
     def _merge_and_update_giveaways(self, local_giveaways: Iterable[Giveaway], fetched_giveaways: list[Giveaway]) -> \
@@ -404,7 +415,9 @@ class Bot:
         """初始化要打印的赠送表。"""
         table = Table(box=box.SIMPLE)
         table.add_column("ID", width=8)
-        table.add_column("游戏名称", max_width=30, justify="left", overflow="ellipsis")
+        # max_width=30，overflow="crop"，no_wrap=True，这3个参数组合在一起，可以让游戏名称超出30个字符时，
+        # 只显示前30个字符，overflow="crop"表示超出长度截断，这里我们手动添加省略号，并且不换行。
+        table.add_column("游戏名称", max_width=_GAME_NAME_WIDTH, justify="left", overflow="crop", no_wrap=True)
         table.add_column("Wilson score", width=12, justify="right")
         table.add_column("获奖概率", width=9, justify="right")
         table.add_column("评级", max_width=8, justify="right")
@@ -414,6 +427,12 @@ class Bot:
 
     @staticmethod
     def _add_row(table: Table, giveaway: Giveaway, points: int):
+    def _ellipsize(text: str | None, width: int) -> str | None:
+        """如果text的长度超过width，则截断text，并在末尾添加省略号。"""
+        if not text or cell_len(text) <= width:
+            return text
+        return set_cell_size(text, width - 3) + "..."
+
         """添加赠送行到表格。"""
         if giveaway.wilson_score > 0.9:
             score_color = "bright_cyan"
@@ -429,7 +448,7 @@ class Bot:
         rank_text = f"{0:>6d}" if giveaway.rank == 0.0 else f"{giveaway.rank * 1000:>6.1f}"
         table.add_row(
             str(giveaway.id),
-            giveaway.name,
+            Bot._ellipsize(giveaway.name, _GAME_NAME_WIDTH),
             Text(text=score_text, style=Style(color=score_color)),
             f"{giveaway.winning_probability * 1000:>7.2f}‰",
             rank_text,
