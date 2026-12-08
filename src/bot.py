@@ -48,6 +48,7 @@ class Bot:
     def work(self):
         """参加/退出赠送的循环工作流程"""
         while True:
+            self._steamgifts_client.update_points()
             Bot._LOGGER.info(f"工作流程开始，SteamGifts点数: {self._steamgifts_client.points}")
             CONSOLE.log(f"开始参加/退出赠送，SteamGifts点数：{self._steamgifts_client.points}")
             # 从数据库获取未结束的赠送列表

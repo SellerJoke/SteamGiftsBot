@@ -50,7 +50,7 @@ class _SteamGiftsClient:
             # noinspection PyTypeChecker
             self._status = _SteamGiftsClient._resolve_status(self._index_soup)
         else:
-            self.update_status()
+            self._update_status()
         self.save_status()
 
     def __enter__(self):
@@ -154,7 +154,7 @@ class _SteamGiftsClient:
         operate_giveaway: str = ("参加" if inserting else "退出") + name_url
         if not response.content:
             _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - csrf_token错误")
-            self.update_status()
+            self._update_status()
             return False
         if not response.is_success:
             if response.status_code == 520:
@@ -219,11 +219,15 @@ class _SteamGiftsClient:
                 if old_phpsessid:
                     self._client.set_cookie("PHPSESSID", old_phpsessid, domain=".www.steamgifts.com", path="/")
 
+    def update_points(self):
+        if time.time() - self._status['points_update_timestamp'] > 10 * 60:
+            self._update_status()
+
     def save_status(self):
         """保存用户状态，包括用户名、积分和xsrf token"""
         StatusIO.save(self._status)
 
-    def update_status(self):
+    def _update_status(self):
         """更新用户状态，包括积分和xsrf token"""
         self._ensure_login()
         # noinspection PyTypeChecker
