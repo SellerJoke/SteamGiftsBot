@@ -10,4 +10,4 @@ if __name__ == "__main__":
             bot.work()
     except Exception as e:
         logger.exception("运行流程中抛出未处理的异常")
-        raise e
+        raise

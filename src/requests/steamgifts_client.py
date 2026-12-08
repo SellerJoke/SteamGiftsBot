@@ -43,12 +43,12 @@ class _SteamGiftsClient:
         """
         locale.setlocale(locale.LC_ALL, "en_US")
         self._client = NON_BROWSER_CLIENT
-        self._status = StatusIO.load()
+        self._status: Status = StatusIO.load()
         self._index_soup: BeautifulSoup | None = None
         self._load_config_session_id()
         if self.logged_in_steamgifts:
             # noinspection PyTypeChecker
-            self._status = _SteamGiftsClient._resolve_status(self._index_soup)
+            self._status: Status = _SteamGiftsClient._resolve_status(self._index_soup)
         else:
             self._update_status()
         self.save_status()
@@ -156,10 +156,9 @@ class _SteamGiftsClient:
             _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - csrf_token错误")
             self._update_status()
             return False
-        if not response.is_success:
-            if response.status_code == 520:
-                _SteamGiftsClient._LOGGER.error(f"未能{operate_giveaway} - 网站服务暂时不可用")
-                return False
+        if response.status_code == 520:
+            _SteamGiftsClient._LOGGER.error(f"未能{operate_giveaway} - 网站服务暂时不可用")
+            return False
         try:
             data = response.json()
         except JSONDecodeError:
@@ -174,17 +173,23 @@ class _SteamGiftsClient:
             self.points = int(data["points"])
             if "entry_count" in data:
                 giveaway.entry_count = locale.atoi(data["entry_count"])
-                _SteamGiftsClient._LOGGER.info(f"成功{operate_giveaway}\n剩余点数{self.points:>4d}  Wilson评分{giveaway.wilson_score:>6.3f}  "
-                            f"中奖概率{giveaway.winning_probability * 1000:>7.2f}‰  评级{giveaway.rank * 1000:>7.1f}")
-                return True
+                _SteamGiftsClient._LOGGER.info(f"成功{operate_giveaway}\n剩余点数{self.points:>4d}  "
+                                               f"Wilson评分{giveaway.wilson_score:>6.3f}  "
+                                               f"中奖概率{giveaway.winning_probability * 1000:>7.2f}‰  "
+                                               f"评级{giveaway.rank * 1000:>7.1f}")
             else:
                 _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - {'已参加' if inserting else '未参加'}")
-                return False
+            return True
         elif data["type"] == "error":
             self.points = int(data["points"])
             if inserting:
                 if (msg := data.get("msg")) == "Not Enough Points":
-                    _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - 点数不足，当前点数{self.points}，需要{giveaway.points}点数")
+                    # FIXME 当赠送已参加且点数不足以参加此赠送时，msg的值也会是"Not Enough Points"，
+                    #  此时实际已参加赠送，但entered属性的值为False。
+                    #  当请求成功发出但超时没收到响应后，就会再次发出相同请求，从而造成上述情况。
+                    #  不是很好修，不修了。
+                    _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - 点数不足，当前点数{self.points}，"
+                                                      f"需要{giveaway.points}点数")
                 elif msg == "Previously Won":
                     _SteamGiftsClient._LOGGER.info(f"未能{operate_giveaway} - 之前已赢得此游戏")
                     giveaway.won_or_owned = True
@@ -192,7 +197,8 @@ class _SteamGiftsClient:
                     _SteamGiftsClient._LOGGER.info(f"未能{operate_giveaway} - 已拥有此游戏")
                     giveaway.won_or_owned = True
                 elif msg == "Error":
-                    _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - 创建者不能参加赠送或赠送过期/删除\n{formated_response}")
+                    _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - 创建者不能参加赠送或赠送过期/删除\n"
+                                                      f"{formated_response}")
                     giveaway.available = False
                 else:
                     _SteamGiftsClient._LOGGER.error(f"未预期的未能{operate_giveaway_and_response}")
@@ -206,15 +212,14 @@ class _SteamGiftsClient:
         """
         1. 从配置文件中读取PHPSESSID到self._client
         2. 如果配置文件中的PHPSESSID无效，则使用之前使用过的PHPSESSID
-        3. 如果之前使用过的PHPSESSID无效，则在update_status方法中让用户手动输入PHPSESSID
         """
         config = ConfigIO.load()
-        phpsessid: str | None = config.get("PHPSESSID")
+        config_phpsessid: str | None = config.get("PHPSESSID")
         old_phpsessid = self._client.get_cookie("PHPSESSID", domain=".www.steamgifts.com", path="/")
-        if phpsessid and old_phpsessid != phpsessid:
-            self._client.set_cookie("PHPSESSID", phpsessid, domain=".www.steamgifts.com", path="/")
+        if config_phpsessid and old_phpsessid != config_phpsessid:
+            self._client.set_cookie("PHPSESSID", config_phpsessid, domain=".www.steamgifts.com", path="/")
             if not self._fetch_login_status():
-                _SteamGiftsClient._LOGGER.error(f'{ConfigIO.CONFIG_PATH}中配置的PHPSESSID: "{phpsessid}"无效')
+                _SteamGiftsClient._LOGGER.error(f'{ConfigIO.CONFIG_PATH}中配置的PHPSESSID: "{config_phpsessid}"无效')
                 self._index_soup = None
                 if old_phpsessid:
                     self._client.set_cookie("PHPSESSID", old_phpsessid, domain=".www.steamgifts.com", path="/")

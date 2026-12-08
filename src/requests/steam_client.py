@@ -44,7 +44,7 @@ class _SteamClient:
         "https://media.steampowered.com/steam/subs/{}/header_586x192.jpg"
     ]   # 获取Steam Package封面图片的URL，用于判断Steam Package是否存在
     _PLAYER_COUNT_URL = 'https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/'    # 获取Steam App当前玩家数，辅助判断Steam App是否存在
-    _COMMUNITY_URL = "https://steamcommunity.com/app/{}/"    # Steam App社区页面，用于获取Steam App的name字段
+    _COMMUNITY_URL = "https://steamcommunity.com/app/{}/"   # Steam App社区页面，用于获取Steam App的name字段
     _APP_DETAILS_URL = "https://store.steampowered.com/api/appdetails"  # 获取Steam App详情，限流200次/5分钟
     _APP_VIEWS_URL = "https://store.steampowered.com/ajaxappreviews/{}" # 获取Steam App评价
     _PACKAGES_DETAILS_URL = "https://store.steampowered.com/actions/ajaxresolvepackages"    # 批量获取Steam Package详情，一次最多获取200个
@@ -60,6 +60,7 @@ class _SteamClient:
         'num_per_page': '1',    # 每页评价数量，1表示获取1页仅显示1条评价，这里使用1条评价是因为不需要获取具体评价，而1是这个参数的最小值
         'l': 'schinese',    # 响应内容显示的语言，schinese表示简体中文
     }
+    _APP_NAME_REGEX: re.Pattern = re.compile(r'<title>.+:: (.*)</title>')
 
     def __init__(self):
         self._client = NON_BROWSER_CLIENT
@@ -159,7 +160,7 @@ class _SteamClient:
                     not_retrieved_packages.append(SteamPackage(id_=id_, name=name, appids=[], available=False))
         all_steam_packages.extend(not_retrieved_packages)
         _SteamClient._LOGGER.info(f"批量请求Steam Package {ids}，获取到{len(all_steam_packages)}/{len(ids)}个详情\n"
-                                 f"{'\n'.join(map(str, all_steam_packages))}")
+                                  f"{'\n'.join(map(str, all_steam_packages))}")
         return all_steam_packages
 
     def _fetch_app_details(self, id_: int) -> dict[str, Any] | None:
@@ -222,8 +223,7 @@ class _SteamClient:
         response: Response = self._client.get(url)
         if response.is_success:
             data: str = response.text
-            regex: re.Pattern = re.compile(r'<title>.+:: (.*)</title>')
-            match: re.Match | None = regex.search(data)
+            match: re.Match | None = _SteamClient._APP_NAME_REGEX.search(data)
             if match:
                 return match.group(1)
         return None

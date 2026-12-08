@@ -1,6 +1,7 @@
 import base64
 import logging
 import random
+import re
 import ssl
 import time
 import typing
@@ -70,10 +71,15 @@ class _NonBrowserClient(Client):
             cookies_tmp.update(cookies)
         cookies = cookies_tmp
 
-        self._throttler = ApiThrottle().pattern("www.steamgifts.com").limit(60, 120) \
-            .limit(60 * 60, 2400).limit(60 * 60 * 24, 14400) \
-            .pattern("store.steampowered.com").limit(60, 100).limit(60 * 60, 10000) \
-            .pattern("store.steampowered.com/api/appdetails").limit(5 * 60, 200)
+        self._api_throttle: ApiThrottle = (ApiThrottle().pattern("www.steamgifts.com")
+                                           .limit(60, 120)
+                                           .limit(60 * 60, 2400)
+                                           .limit(60 * 60 * 24, 14400)
+                                           .pattern(re.compile(r"(store\.steampowered\.com|steamcommunity\.com)"))
+                                           .limit(60, 100)
+                                           .limit(60 * 60, 10000)
+                                           .pattern("store.steampowered.com/api/appdetails")
+                                           .limit(5 * 60, 200))
         event_hooks_tmp = {
             "request": [self._throttle, _NonBrowserClient._add_headers],
             "response": [self._log_status_and_save_cookie],
@@ -157,8 +163,7 @@ class _NonBrowserClient(Client):
     def post(self, url: URL | str, *, content: RequestContent | None = None, data: RequestData | None = None,
              multipart: bool = False, files: RequestFiles | None = None, json: typing.Any | None = None,
              params: QueryParamTypes | None = None, headers: HeaderTypes | None = None,
-             cookies: CookieTypes | None = None,
-             auth: AuthTypes | UseClientDefault = USE_CLIENT_DEFAULT,
+             cookies: CookieTypes | None = None, auth: AuthTypes | UseClientDefault = USE_CLIENT_DEFAULT,
              follow_redirects: bool | UseClientDefault = USE_CLIENT_DEFAULT,
              timeout: TimeoutTypes | UseClientDefault = USE_CLIENT_DEFAULT, extensions: RequestExtensions | None = None
              ) -> Response:
@@ -191,7 +196,7 @@ class _NonBrowserClient(Client):
         return super().cookies.get(name, domain, path)
 
     def set_cookie(self, name: str, value: str, domain: str = "", path: str = "/"):
-        """设置cookie并保存到本地"""
+        """设置cookie并将Client的Cookies保存到本地"""
         cookies = super().cookies
         cookies.set(name, value, domain=domain, path=path)
         CookieIO.save(cookies)
@@ -207,12 +212,12 @@ class _NonBrowserClient(Client):
         """
         将字典转换为供file参数使用的multipart/form-data格式
         :param data: 输入字典
-        :return: 转换后的字典，每个键值对为(None, 值)，用于构建multipart/form-data格式
+        :return: 转换后的字典，每个键值对为键: (None, 值)，用于构建multipart/form-data格式
         """
         return {k: (None, v) for k, v in data.items()}
 
     def _throttle(self, request: Request):
-        self._throttler.wait_and_record(str(request.url))
+        self._api_throttle.wait_and_record(str(request.url))
 
     @staticmethod
     def _add_headers(request: Request):
@@ -240,13 +245,14 @@ class _NonBrowserClient(Client):
                 _NonBrowserClient._LOGGER.error(f"{method_url_code} 访问被禁止{response_text}")
         elif status_code == 429:
             _NonBrowserClient._LOGGER.error(f"{method_url_code} 访问频率过高，已被网站禁止访问")
-            raise PauseNeededException(_NonBrowserClient._PAUSE_MINUTES_429 * 60, f'访问{host}频率过高，已被网站禁止访问')
+            raise PauseNeededException(_NonBrowserClient._PAUSE_MINUTES_429 * 60,
+                                       f'访问{host}频率过高，已被网站禁止访问')
         elif status_code == 502:
-            _NonBrowserClient._LOGGER\
+            _NonBrowserClient._LOGGER \
                 .warning(f"{method_url_code} 休眠{_NonBrowserClient._PAUSE_SECONDS_502_503}秒{response_text}")
             time.sleep(_NonBrowserClient._PAUSE_SECONDS_502_503)
         elif status_code == 503:
-            _NonBrowserClient._LOGGER\
+            _NonBrowserClient._LOGGER \
                 .warning(f"{method_url_code} 休眠{_NonBrowserClient._PAUSE_SECONDS_502_503}秒{response_text}")
             time.sleep(_NonBrowserClient._PAUSE_SECONDS_502_503)
         elif status_code == 520:
@@ -256,14 +262,16 @@ class _NonBrowserClient(Client):
                 _NonBrowserClient._LOGGER.warning(f'{method_url_code} {message.text}')
                 time.sleep(_NonBrowserClient._PAUSE_SECONDS_520)
             else:
-                _NonBrowserClient._LOGGER.error(f"{method_url_code} 源站给Cloudflare返回了空的、未知或意外响应{response_text}")
+                _NonBrowserClient._LOGGER.error(
+                    f"{method_url_code} 源站给Cloudflare返回了空的、未知或意外响应{response_text}")
         elif status_code == 521:
             soup = BeautifulSoup(response.content, "html.parser")
             message: Tag | None = soup.select_one("div.description")
             if message:
                 _NonBrowserClient._LOGGER.warning(f'{method_url_code} {message.text}')
             else:
-                _NonBrowserClient._LOGGER.error(f"{method_url_code} 源站给Cloudflare返回了空的、未知或意外响应{response_text}")
+                _NonBrowserClient._LOGGER.error(
+                    f"{method_url_code} 源站给Cloudflare返回了空的、未知或意外响应{response_text}")
             raise PauseNeededException(_NonBrowserClient._PAUSE_HOURS_521 * 60 * 60, f'{host}网站维护中')
         else:
             _NonBrowserClient._LOGGER.error(f"{method_url_code}{response_text}")

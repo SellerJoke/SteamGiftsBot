@@ -9,6 +9,7 @@ from src.object.persistent.steam_app import SteamApp
 from src.object.persistent.steam_package import SteamPackage
 from src.persistence import base_db_io
 
+
 # 复合数据库操作函数，在此文件中会操作两个或多个表
 
 def merge_packages_by_sqlite(packages: list[SteamPackage], session: Session):

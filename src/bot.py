@@ -353,15 +353,14 @@ class Bot:
         }
         # 新增赠送
         new_giveaways: set[Giveaway] = fetched_giveaways - queried_giveaways
-        # 改变的赠送，因为赠送的字段只有comment_count、entry_count、entered、available、update_timestamp会改变，所以只更新这几个字段
-        updating_giveaway_fields: list[dict[str, Any]] = [
+        # 改变的赠送，因为赠送的列中只有comment_count、entry_count、entered、available、update_timestamp会改变，所以只更新这几个字段
+        updating_giveaway_columns: list[dict[str, Any]] = [
             {"id": new.id, "comment_count": new.comment_count, "entry_count": new.entry_count, "entered": new.entered,
              "available": new.available, "update_timestamp": new.update_timestamp}
             for new in fetched_giveaways
             if (old := queried_giveaway_dict.get(new.id)) and
                (new.comment_count != old.comment_count or new.entry_count != old.entry_count or
-                new.entered != old.entered or new.available != old.available or
-                new.update_timestamp != old.update_timestamp)
+                new.entered != old.entered or new.available != old.available)
         ]
         # 只存在于数据库而不存在于SteamGifts返回的赠送，下列赠送不会出现在SteamGifts返回的赠送列表里：
         # 1. 用户屏蔽的游戏
@@ -369,18 +368,19 @@ class Bot:
         # 3. 用户最近一次同步之前才拥有的游戏
         # 4. 被删除的赠送
         # 5. 将用户加入黑名单的创建者创建的赠送
-        old_giveaway_fields: list[dict[str, Any]] = [
+        old_giveaway_columns: list[dict[str, Any]] = [
             {"id": g.id, "entry_count": g.entry_count, "entered": g.entered, "available": g.available}
             for g in queried_giveaways - fetched_giveaways
         ]
         with db_session() as session, session.begin():
-            base_db_io.merge_all_without_relationship_by_sqlite(new_or_changed_users, session)
+            if new_or_changed_users:
+                base_db_io.merge_all_without_relationship_by_sqlite(new_or_changed_users, session)
             if new_giveaways:
                 session.execute(insert(Giveaway), entities2dict(new_giveaways))
-            if updating_giveaway_fields:
-                session.execute(update(Giveaway), updating_giveaway_fields)
-            if old_giveaway_fields:
-                session.execute(update(Giveaway), old_giveaway_fields)
+            if updating_giveaway_columns:
+                session.execute(update(Giveaway), updating_giveaway_columns)
+            if old_giveaway_columns:
+                session.execute(update(Giveaway), old_giveaway_columns)
 
     @staticmethod
     def _create_table() -> Table:

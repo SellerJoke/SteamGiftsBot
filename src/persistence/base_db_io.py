@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any, Iterable, Collection
 
 from sqlalchemy import create_engine, event, BindParameter
 from sqlalchemy.orm import sessionmaker, Session
@@ -51,7 +51,7 @@ def db_session() -> Session:
     return _DB_SESSION_MAKER()
 
 
-def merge_all_without_relationship_by_sqlite(entities: Iterable[T], session: Session = None):
+def merge_all_without_relationship_by_sqlite(entities: Collection[T], session: Session = None):
     """
     保存所有实体类到数据库（不存在则新增，存在则更新），不级联保存或更新关联对象
     :param entities: 要保存的实体类
@@ -59,10 +59,9 @@ def merge_all_without_relationship_by_sqlite(entities: Iterable[T], session: Ses
     """
     from sqlalchemy.dialects.sqlite import insert
 
-    entities = entities if isinstance(entities, Sequence) else tuple(entities)
     if not entities:
         return
-    clazz = type(entities[0])
+    clazz = type(next(iter(entities)))
     stmt = insert(clazz.__table__)
     pk_columns = [column.name for column in clazz.__table__.primary_key.columns]
     update_columns = {col.name: stmt.excluded[col.name] for col in clazz.__table__.columns if
@@ -82,6 +81,8 @@ def list_by_ids(entity_class: type[IntPK], ids: Iterable[int] | BindParameter[in
     :param ids: ID列表
     :return: 实体类记录列表
     """
+    if not ids:
+        return []
     with db_session() as session, session.begin():
         return session.query(entity_class).filter(entity_class.id.in_(ids)).all()
 

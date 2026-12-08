@@ -11,7 +11,6 @@ class _FrequencyLimit:
 
     def __init__(self, interval: float, max_times: int):
         """
-        初始化一个频率限制器
         :param interval: 操作间隔（秒）
         :param max_times: 在此时间间隔内最大操作次数
         """
@@ -56,35 +55,32 @@ class ApiThrottle:
     _LOGGER: logging.Logger = NamedLogger()
 
     def __init__(self):
-        """
-		初始化一个API节流器
-		"""
         self._limits: list[tuple[str | re.Pattern, list[_FrequencyLimit]]] = []
 
     def pattern(self, pattern: str | re.Pattern) -> ApiThrottle:
         """
-		创建一个新的API节流器，用于限制其他API的访问
-		:param pattern: 要限制访问的API路径模式（也可以是域名）
-		:return: 新的API节流器
-		"""
+        创建一个新的API节流器，用于限制API的访问
+        :param pattern: 要限制访问的API路径模式（也可以是域名）
+        :return: self，用于链式调用
+        """
         self._limits.append((pattern, []))
         return self
 
     def limit(self, interval: float, count: int) -> ApiThrottle:
         """
-		给最后一个API匹配模式添加一个频率限制
-		:param interval: 时间间隔，单位秒
-		:param count: 在此时间间隔内最多能执行的次数
-		:return: self
-		"""
+        给最后一个API匹配模式添加一个频率限制
+        :param interval: 时间间隔，单位秒
+        :param count: 在此时间间隔内最多能执行的次数
+        :return: self，用于链式调用
+        """
         self._limits[-1][1].append(_FrequencyLimit(interval, count))
         return self
 
     def wait_and_record(self, url: str):
         """
-		等待直到请求被允许执行
-		:param url: 要检查的URL
-		"""
+        等待直到请求被允许执行，并记录请求的时间
+        :param url: 要检查的URL
+        """
         matched_limits: list[_FrequencyLimit] = []
         for pattern, limits in self._limits:
             if pattern in url if isinstance(pattern, str) else pattern.search(url):

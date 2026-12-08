@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 class SteamApp(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin, Base):
     """Steam App实体类"""
 
-    UPDATE_INTERVAL = 7 * 24 * 60 * 60 # App信息更新间隔：7天
-    UNAVAILABLE_UPDATE_INTERVAL = 10 * UPDATE_INTERVAL   # App信息不可获得时的更新时间：7 * UPDATE_INTERVAL
+    _UPDATE_INTERVAL = 7 * 24 * 60 * 60 # App信息更新间隔：7天
+    _UPDATE_INTERVAL_WHEN_UNAVAILABLE = 10 * _UPDATE_INTERVAL   # App信息不可获得时的更新时间：7 * UPDATE_INTERVAL
 
     __tablename__ = "steam_app"
     __table_args__ = {'extend_existing': True}
@@ -56,26 +56,28 @@ class SteamApp(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin
         威尔逊置信区间计算函数
         :param nd: 正例数
         :param n: 总数
-        :param z: 正态分布的分位数（查表0.95的置信区间约等于1.96）
+        :param z: 正态分布的分位数（查表0.95的置信水平约等于1.96）
         :return: 威尔逊置信区间
         Wilson置信区间的计算公式和代码参考：https://evvail.com/2019/09/21/182.html
         """
         # 如果总数n为0，为方便处理，将Wilson置信区间设定为[0, 0]
+        if nd > n:
+            raise ValueError(f"正例数nd({nd})不能大于总数n({n})")
         if n == 0:
-            return 0, 0
-        p = nd * 1. / n * 1.
+            return 0, 1
+        p = nd  / n
         z_square = z ** 2
         # Wilson置信区间计算公式的分子中的第1、2个数的和
         numerator1_2 = p + z_square / (2. * n)
         # Wilson置信区间计算公式的分子中的第3个数
-        numerator3 = z / (2. * n) * ((4. * n * (1. - p) * p + z_square) ** 0.5)
+        numerator3 = z / (2. * n) * ((4. * nd * (n - nd) / n + z_square) ** 0.5)
         # Wilson置信区间计算公式的分母
         denominator = 1. + z_square / n
 
         low = (numerator1_2 - numerator3) / denominator
         high = (numerator1_2 + numerator3) / denominator
 
-        return low, high
+        return max(0.0, low), min(1.0, high)
 
     @property
     def fresh(self) -> bool:
@@ -83,8 +85,8 @@ class SteamApp(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin
         :return: 应用评价信息是否在有效期内
         """
         passed_time: int = int(time.time()) - self.update_timestamp
-        return passed_time <= SteamApp.UPDATE_INTERVAL if self.available else \
-            passed_time <= SteamApp.UNAVAILABLE_UPDATE_INTERVAL
+        return passed_time <= SteamApp._UPDATE_INTERVAL if self.available else \
+            passed_time <= SteamApp._UPDATE_INTERVAL_WHEN_UNAVAILABLE
 
 
 if __name__ == "__main__":

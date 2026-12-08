@@ -48,7 +48,6 @@ class Giveaway(IntPKMixin, AvailableMixin, UpdateTimestampMixin, Base):
     package: Mapped[SteamPackage | None] = relationship(foreign_keys=[package_id], back_populates="giveaways", lazy="joined")
     creator: Mapped[User] = relationship(foreign_keys=[creator_id], back_populates="giveaways", lazy="joined")
 
-    # noinspection PyShadowingBuiltins
     def __init__(self, *, id_: int, name: str, points: int = 0, copies: int = 1, app_id: int | None = None,
                  package_id: int | None = None, link: str, created_timestamp: int, start_timestamp: int,
                  end_timestamp: int, region_restricted: bool = False, invite_only: bool = False,

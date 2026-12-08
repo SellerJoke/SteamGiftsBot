@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 class SteamPackage(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin, Base):
     """Steam Package实体类"""
 
-    UPDATE_INTERVAL = 30 * 24 * 60 * 60 # Steam包信息更新间隔：30天
-    UNAVAILABLE_UPDATE_INTERVAL = 3 * UPDATE_INTERVAL   # Steam包信息不可获得时的更新时间：3 * UPDATE_INTERVAL
+    _UPDATE_INTERVAL = 30 * 24 * 60 * 60 # Steam包信息更新间隔：30天
+    _UPDATE_INTERVAL_WHEN_UNAVAILABLE = 3 * _UPDATE_INTERVAL   # Steam包信息不可获得时的更新时间：3 * UPDATE_INTERVAL
 
     __tablename__ = "steam_package"
     __table_args__ = {'extend_existing': True}
@@ -70,8 +70,8 @@ class SteamPackage(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampM
         :return: 包内的应用评价信息是否在有效期内
         """
         passed_time: int = int(time.time()) - self.update_timestamp
-        return passed_time <= SteamPackage.UPDATE_INTERVAL if self.available else \
-            passed_time <= SteamPackage.UNAVAILABLE_UPDATE_INTERVAL
+        return passed_time <= SteamPackage._UPDATE_INTERVAL if self.available else \
+            passed_time <= SteamPackage._UPDATE_INTERVAL_WHEN_UNAVAILABLE
 
 
 if __name__ == "__main__":

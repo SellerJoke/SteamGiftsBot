@@ -13,7 +13,7 @@ def create_dir_if_not_exists(path: Path | str):
 def create_file_if_not_exists(filepath: Path | str):
     """如果文件不存在则创建"""
     if isinstance(filepath, str):
-        filepath = Path(filepath)
+        filepath: Path = Path(filepath)
     if filepath.parent.is_file():
         filepath.parent.unlink()
     if not filepath.parent.is_dir():
