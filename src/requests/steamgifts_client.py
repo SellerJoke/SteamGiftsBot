@@ -218,6 +218,8 @@ class _SteamGiftsClient:
                 self._index_soup = None
                 if old_phpsessid:
                     self._client.set_cookie("PHPSESSID", old_phpsessid, domain=".www.steamgifts.com", path="/")
+                else:
+                    self._client.delete_cookie("PHPSESSID", domain=".www.steamgifts.com", path="/")
 
     def update_points(self):
         if time.time() - self._status['points_update_timestamp'] > 10 * 60:

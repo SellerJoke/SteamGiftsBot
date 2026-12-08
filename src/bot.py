@@ -295,7 +295,7 @@ class Bot:
                             # 如果扫描到评级低但是点数需求为0且能参加的赠送，直接参加（因为参加这样的赠送不需要成本）
                             result, entity = self._toggle_entered(point_0_giveaway)
                             if result:
-                                Bot._add_row(table, point_0_giveaway, self._steamgifts_client.points)
+                                self._add_row(table, point_0_giveaway)
                                 insert_count += 1
                             elif entity:
                                 won_or_owned_changed.add(entity)
@@ -307,7 +307,7 @@ class Bot:
                     for removing_giveaway in removing_giveaways:
                         result, _ = self._toggle_entered(removing_giveaway)
                         if result:
-                            Bot._add_row(table, removing_giveaway, self._steamgifts_client.points)
+                            self._add_row(table, removing_giveaway)
                             delete_count += 1
                 # 如果退出低评级赠送后点数仍不足以参加赠送a，说明所有已参加的赠送的评级均大于未参加的赠送的评级，不用再参赠，退出循环
                 if self._steamgifts_client.points < entering_giveaway.points:
@@ -315,7 +315,7 @@ class Bot:
                 # 如果点数足够，则参加赠送a
                 result, entity = self._toggle_entered(entering_giveaway)
                 if result:
-                    Bot._add_row(table, entering_giveaway, self._steamgifts_client.points)
+                    self._add_row(table, entering_giveaway)
                     insert_count += 1
                 elif entity:
                     won_or_owned_changed.add(entity)
@@ -398,13 +398,13 @@ class Bot:
         return table
 
     @staticmethod
-    def _add_row(table: Table, giveaway: Giveaway, points: int):
     def _ellipsize(text: str | None, width: int) -> str | None:
         """如果text的长度超过width，则截断text，并在末尾添加省略号。"""
         if not text or cell_len(text) <= width:
             return text
         return set_cell_size(text, width - 3) + "..."
 
+    def _add_row(self, table: Table, giveaway: Giveaway):
         """添加赠送行到表格。"""
         if giveaway.wilson_score > 0.9:
             score_color = "bright_cyan"
@@ -425,7 +425,7 @@ class Bot:
             f"{giveaway.winning_probability * 1000:>7.2f}‰",
             rank_text,
             "[bright_white]参加[/]" if giveaway.entered else "退出",
-            f"{points:>3d}"
+            f"{self._steamgifts_client.points:>3d}"
         )
 
 
