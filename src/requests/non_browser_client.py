@@ -196,6 +196,12 @@ class _NonBrowserClient(Client):
         cookies.set(name, value, domain=domain, path=path)
         CookieIO.save(cookies)
 
+    def delete_cookie(self, name: str, domain: str | None = None, path: str | None = None):
+        """删除cookie并将Client的Cookies保存到本地"""
+        cookies = super().cookies
+        cookies.delete(name, domain=domain, path=path)
+        CookieIO.save(cookies)
+
     @staticmethod
     def _to_multipart_files(data: Mapping[str, typing.Any]) -> dict[str, tuple[None, typing.Any]]:
         """
