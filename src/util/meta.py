@@ -44,9 +44,11 @@ class _FrequencyLimit:
 
     def _remove_outdated(self):
         """移除过期的操作记录"""
-        current = time.time()
-        while self._records and current - self._records[0] > self._INTERVAL:
-            self._records.pop(0)
+        if not self._records:
+            return
+        # 小于cutoff的记录都是过期的，都需要移除
+        cutoff: float = time.time() - self._INTERVAL
+        self._records = self._records[bisect_right(self._records, cutoff): ]
 
 
 class ApiThrottle:

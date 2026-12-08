@@ -131,3 +131,10 @@ def setup():
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     _setup_console()
     _setup_logging()
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level="INFO", datefmt="%Y-%m-%d %H:%M:%S",
+                        format="%(asctime)s.%(msecs)03d %(levelname)-8s [%(filename)s:%(lineno)d] %(name)s: %(message)s")
+    logger = NamedLogger()
+    logger.warning("这是一条warning日志")
