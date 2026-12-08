@@ -24,8 +24,8 @@ class SteamApp(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin
     __mapper_args__ = {'eager_defaults': True}
 
     name: Mapped[str | None] = mapped_column(VARCHAR(255), index=True)
-    # 类别包括game、music、series、video、dlc、mod、hardware、demo、ebook?、tutorial?
-    type: Mapped[str | None] = mapped_column(VARCHAR(8))
+    # 类别包括game、music、series、video、dlc、advertising、mod?、hardware?、demo?、ebook?、tutorial?
+    type: Mapped[str | None] = mapped_column(VARCHAR(11))
     total_positive: Mapped[int] = mapped_column(INTEGER, nullable=False)
     total_reviews: Mapped[int] = mapped_column(INTEGER, nullable=False)
 
