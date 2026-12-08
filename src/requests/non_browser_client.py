@@ -23,6 +23,7 @@ from src.config.log import NamedLogger
 from src.const.path import ROOT_DIR
 from src.persistence.cookie_io import CookieIO
 from src.requests.header import Header
+from src.requests.util import is_steam_app_reviews_rate_limited
 from src.util.exceptions import PauseNeededException
 from src.util.file import create_file_if_not_exists
 from src.util.meta import ApiThrottle, retry_on_exception, retry_on_502_503, delay_random
@@ -211,6 +212,9 @@ class _NonBrowserClient(Client):
         elif status_code == 403:
             if '<title>Just a moment...</title>' in response.text:
                 _NonBrowserClient._LOGGER.warning(f"{method_url_code} 访问被禁止，触发网站代理反爬机制{response_text}")
+            elif is_steam_app_reviews_rate_limited(response):
+                # 这里被网站限流但是不打印日志，因为将会在_SteamClient的请求方法中抛出异常并在Bot.work方法的异常捕获处打印日志
+                pass
             else:
                 _NonBrowserClient._LOGGER.error(f"{method_url_code} 访问被禁止{response_text}")
         elif status_code == 429:

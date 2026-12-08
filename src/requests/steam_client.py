@@ -13,6 +13,7 @@ from src.object.persistent.steam_package import SteamPackage
 # noinspection PyUnusedImports
 from src.object.persistent.user import User
 from src.requests.non_browser_client import NON_BROWSER_CLIENT
+from src.requests.util import is_steam_app_reviews_rate_limited, PAUSE_MINUTES_STEAM_API_LIMITED
 from src.util.convertor import data_list2packages
 
 
@@ -177,6 +178,9 @@ class _SteamClient:
         response: Response = self._client.get(url, params=_SteamClient._APP_VIEWS_PARAMS)
         if response.is_success and (data := response.json())['success'] == 1:
             return data
+        elif response.status_code == 403 and is_steam_app_reviews_rate_limited(response):
+                raise PauseNeededException(PAUSE_MINUTES_STEAM_API_LIMITED * 60,
+                                           f"请求频率过高，获取Steam App评价@({id_})被限流")
         return None
 
     def _check_app_exists(self, id_: int) -> bool:
