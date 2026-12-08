@@ -1,5 +1,6 @@
 import base64
 import logging
+import random
 import ssl
 import time
 import typing
@@ -9,7 +10,8 @@ from typing import override, Mapping, Sequence
 from bs4 import BeautifulSoup, Tag
 from curl_cffi import CurlOpt
 from curl_cffi.requests.exceptions import RequestException
-from httpx import Client, Request, Response, URL, ConnectError, USE_CLIENT_DEFAULT, BaseTransport, TimeoutException
+from httpx import Client, Request, Response, URL, ConnectError, USE_CLIENT_DEFAULT, BaseTransport, TimeoutException, \
+    RequestError
 # noinspection PyProtectedMember
 from httpx._client import UseClientDefault, EventHook
 # noinspection PyProtectedMember
@@ -26,11 +28,8 @@ from src.requests.header import Header
 from src.requests.util import is_steam_app_reviews_rate_limited
 from src.util.exceptions import PauseNeededException
 from src.util.file import create_file_if_not_exists
-from src.util.meta import ApiThrottle, retry_on_exception, retry_on_502_503, delay_random
+from src.util.meta import ApiThrottle
 
-
-_OCCASIONAL_EXCEPTION_PAUSE_SECONDS: int = 1
-_CONNECTION_EXCEPTION_PAUSE_SECONDS: int = 30
 
 class _NonBrowserClient(Client):
     """遭遇特定异常或响应码时，自动重试请求的HTTP Client"""
@@ -40,7 +39,12 @@ class _NonBrowserClient(Client):
     _PAUSE_MINUTES_429: int = 10
     _PAUSE_SECONDS_502_503: int = 5
     _PAUSE_SECONDS_520: int = 60
-    _PAUSE_HOURS_521: int = 6   # 网站维护时暂停访问6小时
+    _PAUSE_HOURS_521: int = 6  # 网站维护时暂停访问6小时
+    _REQUEST_DELAY: int = 2
+    _MAX_SLEEP_INTERVAL: int = 60 * 60
+    _OCCASIONAL_EXCEPTION_PAUSE_SECONDS: int = 1
+    _CONNECTION_EXCEPTION_PAUSE_SECONDS: int = 30
+    _SSL_ERROR_MESSAGE = "Failed to perform, curl: (60) SSL certificate problem: unable to get local issuer certificate"
 
     def __init__(self, *, auth: AuthTypes | None = None, params: QueryParamTypes | None = None,
                  headers: HeaderTypes | None = None, cookies: CookieTypes | None = None,
@@ -108,34 +112,48 @@ class _NonBrowserClient(Client):
         super().close()
 
     @override
-    @delay_random(2)
-    @retry_on_502_503
-    @retry_on_exception(exceptions=ConnectError, sleep_interval=_CONNECTION_EXCEPTION_PAUSE_SECONDS)
-    @retry_on_exception(exceptions=(TimeoutException, RequestException), sleep_interval=_OCCASIONAL_EXCEPTION_PAUSE_SECONDS)
-    def get(self, url: URL | str, *, params: QueryParamTypes | None = None, headers: HeaderTypes | None = None,
-            cookies: CookieTypes | None = None, auth: AuthTypes | UseClientDefault | None = USE_CLIENT_DEFAULT,
-            follow_redirects: bool | UseClientDefault = USE_CLIENT_DEFAULT,
-            timeout: TimeoutTypes | UseClientDefault = USE_CLIENT_DEFAULT, extensions: RequestExtensions | None = None
-            ) -> Response:
-        """
-        :param url: 目标url
-        :param params: url参数
-        :param headers: 请求头
-        :param cookies: cookies
-        :param auth: 认证
-        :param follow_redirects: 是否跟随重定向
-        :param timeout: 超时时间
-        :param extensions: 扩展参数
-        :return: 响应对象
-        """
-        return super().get(url, params=params, headers=headers, cookies=cookies, auth=auth,
-                           follow_redirects=follow_redirects, timeout=timeout, extensions=extensions)
+    def request(self, method: str, url: URL | str, *, content: RequestContent | None = None,
+                data: RequestData | None = None, files: RequestFiles | None = None, json: typing.Any | None = None,
+                params: QueryParamTypes | None = None,
+                headers: HeaderTypes | None = None, cookies: CookieTypes | None = None,
+                auth: AuthTypes | UseClientDefault | None = USE_CLIENT_DEFAULT,
+                follow_redirects: bool | UseClientDefault = USE_CLIENT_DEFAULT,
+                timeout: TimeoutTypes | UseClientDefault = USE_CLIENT_DEFAULT,
+                extensions: RequestExtensions | None = None,
+                ) -> Response:
+        """给request方法加上延迟和异常重试"""
+        i: int = 0
+        unconnected_interval = _NonBrowserClient._CONNECTION_EXCEPTION_PAUSE_SECONDS
+        slow_interval = _NonBrowserClient._OCCASIONAL_EXCEPTION_PAUSE_SECONDS
+        while True:
+            try:
+                i += 1
+                time.sleep(random.uniform(0, _NonBrowserClient._REQUEST_DELAY))
+                response = super().request(method, url, content=content, data=data, files=files, json=json,
+                                           params=params, headers=headers, cookies=cookies, auth=auth,
+                                           follow_redirects=follow_redirects, timeout=timeout, extensions=extensions)
+                if response.status_code in (502, 503):
+                    continue
+                return response
+            except ConnectError as e:
+                unconnected_interval = min(unconnected_interval * 2, _NonBrowserClient._MAX_SLEEP_INTERVAL)
+                _NonBrowserClient._LOGGER.error(f"第{i}次请求无法连接网络："
+                                                f"{type(e).__name__}({e})。休眠{unconnected_interval}秒重试。")
+                time.sleep(unconnected_interval)
+            except (TimeoutException, RequestException) as e:
+                slow_interval = min(slow_interval * 2, _NonBrowserClient._MAX_SLEEP_INTERVAL)
+                _NonBrowserClient._LOGGER.error(f"第{i}次请求超时：{type(e).__name__}({e})。休眠{slow_interval}秒重试。")
+                time.sleep(slow_interval)
+            except RequestError as e:
+                code = getattr(getattr(e, "__cause__", None), "code", None)
+                if code == 60 and e.args and _NonBrowserClient._SSL_ERROR_MESSAGE in e.args[0]:
+                    _NonBrowserClient._LOGGER.warning(f"证书不受信任，尝试重建 CA 包 | 异常：{type(e).__name__} {e}")
+                    if _NonBrowserClient._refresh_ca():
+                        continue
+                raise
+        raise "避免PyCharm警告返回None"
 
     @override
-    @delay_random(2)
-    @retry_on_502_503
-    @retry_on_exception(exceptions=ConnectError, sleep_interval=_CONNECTION_EXCEPTION_PAUSE_SECONDS)
-    @retry_on_exception(exceptions=(TimeoutException, RequestException), sleep_interval=_OCCASIONAL_EXCEPTION_PAUSE_SECONDS)
     def post(self, url: URL | str, *, content: RequestContent | None = None, data: RequestData | None = None,
              multipart: bool = False, files: RequestFiles | None = None, json: typing.Any | None = None,
              params: QueryParamTypes | None = None, headers: HeaderTypes | None = None,
@@ -167,19 +185,6 @@ class _NonBrowserClient(Client):
         return super().post(url, content=content, data=data, files=files, json=json, params=params, headers=headers,
                             cookies=cookies, auth=auth, follow_redirects=follow_redirects, timeout=timeout,
                             extensions=extensions)
-
-    @override
-    @delay_random(2)
-    @retry_on_502_503
-    @retry_on_exception(exceptions=ConnectError, sleep_interval=_CONNECTION_EXCEPTION_PAUSE_SECONDS)
-    @retry_on_exception(exceptions=(TimeoutException, RequestException), sleep_interval=_OCCASIONAL_EXCEPTION_PAUSE_SECONDS)
-    def head(self, url: URL | str, *, params: QueryParamTypes | None = None, headers: HeaderTypes | None = None,
-        cookies: CookieTypes | None = None, auth: AuthTypes | UseClientDefault = USE_CLIENT_DEFAULT,
-        follow_redirects: bool | UseClientDefault = USE_CLIENT_DEFAULT,
-        timeout: TimeoutTypes | UseClientDefault = USE_CLIENT_DEFAULT, extensions: RequestExtensions | None = None,
-    ) -> Response:
-        return super().head(url, params=params, headers=headers, cookies=cookies, auth=auth,
-                           follow_redirects=follow_redirects, timeout=timeout, extensions=extensions)
 
     def get_cookie(self, name: str, domain: str | None = None, path: str | None = None) -> str | None:
         """获取cookie"""

@@ -1,12 +1,9 @@
 import logging
-import random
 import re
 import time
-from functools import wraps
+from bisect import bisect_right
 
 from src.config.log import NamedLogger
-
-_MODULE_LOGGER = NamedLogger()
 
 
 class _FrequencyLimit:
@@ -99,89 +96,3 @@ class ApiThrottle:
         current_time = time.time()
         for limit in matched_limits:
             limit.add_record(current_time)
-
-
-_MAX_SLEEP_INTERVAL: int = 60 * 60
-
-def retry_on_exception(exceptions: type[Exception] | tuple[type[Exception], ...], max_time: int = None,
-                       sleep_interval: float = 0.0, backoff_factor: int | float = 2):
-    """
-	装饰器：在指定异常发生时重试
-	:param exceptions: 要重试的异常类型列表
-	:param max_time: 最大重试次数
-	:param sleep_interval: 重试时间间隔，单位秒。如果为0，则表示重试不等待
-    :param backoff_factor: 重试时间间隔增长的倍率，默认值为2
-	"""
-    logger: logging.Logger = _MODULE_LOGGER.getChild(retry_on_exception.__name__)
-
-    def decorator(func):
-        def log_retry(i: int, e: Exception, current_sleep_interval: float):
-            logger.error(f"第{i + 1}次执行{func.__name__}方法发生异常：{type(e).__name__}({e})")
-            if current_sleep_interval != 0.0:
-                logger.error(f"休眠{current_sleep_interval:.1f}秒重试")
-                time.sleep(current_sleep_interval)
-
-        @wraps(func)
-        def wrapper(*args, **kwargs):
-            current_sleep_interval: float = min(sleep_interval, _MAX_SLEEP_INTERVAL)
-            if max_time is None:
-                i: int = 0
-                while True:
-                    try:
-                        return func(*args, **kwargs)
-                    except exceptions as e:
-                            log_retry(i, e, current_sleep_interval)
-                            i += 1
-                            if sleep_interval is not None:
-                                current_sleep_interval = min(current_sleep_interval * backoff_factor, _MAX_SLEEP_INTERVAL)
-            else:
-                last_exception: Exception | None = None
-                for i in range(max_time):
-                    try:
-                        return func(*args, **kwargs)
-                    except exceptions as e:
-                        last_exception = e
-                        if i != max_time - 1:
-                            log_retry(i, e, current_sleep_interval)
-                            if sleep_interval is not None:
-                                current_sleep_interval = min(current_sleep_interval * backoff_factor, _MAX_SLEEP_INTERVAL)
-                raise Exception(f"执行{func.__name__}方法失败{max_time}次") from last_exception
-
-        return wrapper
-
-    return decorator
-
-
-def retry_on_502_503(func):
-    """装饰器：在收到502或503响应后再次请求，此装饰器仅能应用于返回httpx.Response的函数"""
-    @wraps(func)
-    def wrapper(*args, **kwargs):
-        while True:
-            response = func(*args, **kwargs)
-            if response.status_code != 502 and response.status_code != 503:
-                return response
-
-    return wrapper
-
-
-def delay_random(interval: float | callable = 1):
-    """装饰器：让执行的函数在[0, interval]秒内随机休眠"""
-    if callable(interval):
-        func1 = interval
-
-        @wraps(func1)
-        def wrapper1(*args, **kwargs):
-            time.sleep(random.uniform(0, 1))
-            return func1(*args, **kwargs)
-
-        return wrapper1
-    else:
-        def decorator(func2):
-            @wraps(func2)
-            def wrapper2(*args, **kwargs):
-                time.sleep(random.uniform(0, interval))
-                return func2(*args, **kwargs)
-
-            return wrapper2
-
-        return decorator
