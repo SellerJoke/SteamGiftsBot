@@ -304,7 +304,7 @@ class Header:
                 "Upgrade-Insecure-Requests": "1",
             },
             _MethodMatcher("GET"),
-            _UrlMatcher("www.steamgifts.com"),
+            _UrlMatcher(re.compile(r"www\.steamgifts\.com/?$")),
         ),
         _HeadersPicker(
             "SteamGifts-Giveaway-JSON-List",
@@ -318,7 +318,7 @@ class Header:
                 "Upgrade-Insecure-Requests": "1",
             },
             _MethodMatcher("GET"),
-            _UrlMatcher("www.steamgifts.com/giveaways/search"),
+            _UrlMatcher(re.compile(r"www\.steamgifts\.com/(giveaways/search)?")),
             _ParamsMatcher({"format": "json"}),
         ),
         _HeadersPicker(
