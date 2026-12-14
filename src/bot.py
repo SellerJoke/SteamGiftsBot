@@ -48,12 +48,12 @@ class Bot:
     def work(self):
         """参加/退出赠送的循环工作流程"""
         while True:
-            self._steamgifts_client.update_points()
-            Bot._LOGGER.info(f"工作流程开始，SteamGifts点数: {self._steamgifts_client.points}")
-            CONSOLE.log(f"开始参加/退出赠送，SteamGifts点数：{self._steamgifts_client.points}")
-            # 从数据库获取未结束的赠送列表
-            queried_giveaways: list[Giveaway] = giveaway_io.list_open_giveaways()
             try:
+                self._steamgifts_client.update_points()
+                Bot._LOGGER.info(f"工作流程开始，SteamGifts点数: {self._steamgifts_client.points}")
+                CONSOLE.log(f"开始参加/退出赠送，SteamGifts点数：{self._steamgifts_client.points}")
+                # 从数据库获取未结束的赠送列表
+                queried_giveaways: list[Giveaway] = giveaway_io.list_open_giveaways()
                 # 从SteamGifts网站获取所有赠送列表
                 fetched_giveaways: list[Giveaway] = self._steamgifts_client.fetch_all_giveaways()
                 # 合并数据库中查询到的赠送列表和从SteamGifts网站获取到的赠送列表
@@ -183,7 +183,7 @@ class Bot:
             if (app := giveaway.app) is not None and not app.fresh
         }
         # 从giveaways的packages中提取过期的app
-        outdated_giveaway_pkg_app_ids: set[IdName] = {
+        outdated_giveaway_pkg_app_infos: set[IdName] = {
             to_id_name(app) for giveaway in giveaways if (pkg := giveaway.package) is not None
             for app in pkg.apps if not app.fresh
         }
@@ -193,12 +193,16 @@ class Bot:
         }
         queried_fresh_app_infos: set[IdName] = {to_id_name(app) for app in queried_apps if app.fresh}
         queried_fresh_app_ids: set[int] = {id_ for id_, _ in queried_fresh_app_infos}
-        # 合并querying_app_infos、outdated_giveaway_app_infos、outdated_giveaway_pkg_app_infos、outdated_pkg_app_infos，
-        # 移除未过期的，剩下的就是过期的或未查询到的app_info
-        fetching_app_infos: set[int | IdName] = (querying_giveaway_app_infos | outdated_giveaway_app_infos |
-                                                 outdated_pkg_app_infos | querying_pkg_app_ids |
-                                                 outdated_giveaway_pkg_app_ids) - \
-                                                (queried_fresh_app_infos | queried_fresh_app_ids)
+        # 合并querying_giveaway_app_infos、outdated_giveaway_app_infos、outdated_giveaway_pkg_app_infos、outdated_pkg_app_infos，
+        # 移除已查询到的未过期的app_infos
+        fetching_app_infos: set[int | IdName] = (querying_giveaway_app_infos | outdated_giveaway_app_infos
+                                                 | outdated_giveaway_pkg_app_infos | outdated_pkg_app_infos) \
+                                                - queried_fresh_app_infos
+        # 从querying_pkg_app_ids中移除要远程获取的fetching_app_infos的id，避免重复获取，
+        # 并移除已查询到的未过期的app_ids，就是要远程获取的app_ids
+        fetching_app_ids = querying_pkg_app_ids - {id_ for id_, _ in fetching_app_infos} - queried_fresh_app_ids
+        # 合并fetching_app_infos和fetching_app_ids，就是要远程获取的app_infos
+        fetching_app_infos = fetching_app_infos | fetching_app_ids
         # 从Steam网站获取app信息
         if len(fetching_app_infos) > 5:
             CONSOLE.log(f"正在获取游戏评价信息{'，请稍等' if len(fetching_app_infos) > 30 else ''}...")
