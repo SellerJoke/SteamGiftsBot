@@ -20,7 +20,7 @@ class StatusIO:
         if cls._status is None:
             cls._load()
         assert cls._status is not None
-        return cls._status
+        return cls._status.copy()
 
     @classmethod
     def save(cls, status: Status):
@@ -31,7 +31,7 @@ class StatusIO:
         for key, value in status.items():
             # noinspection PyTypedDict
             if cls._status.get(key) != value:
-                cls._status = status
+                cls._status = status.copy()
                 cls._save()
                 return
 
