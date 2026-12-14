@@ -1,4 +1,3 @@
-import locale
 import logging
 import time
 from json import JSONDecodeError
@@ -171,7 +170,7 @@ class _SteamGiftsClient:
             giveaway.entered = inserting
             self.points = int(data["points"])
             if "entry_count" in data:
-                giveaway.entry_count = locale.atoi(data["entry_count"])
+                giveaway.entry_count = int(str(data["entry_count"]).replace(",", ""))
                 _SteamGiftsClient._LOGGER.info(f"成功{operate_giveaway}\n剩余点数{self.points:>4d}  "
                                                f"Wilson评分{giveaway.wilson_score:>6.3f}  "
                                                f"中奖概率{giveaway.winning_probability * 1000:>7.2f}‰  "
