@@ -35,15 +35,12 @@ class _NonBrowserClient(Client):
     """遭遇特定异常或响应码时，自动重试请求的HTTP Client"""
     _LOGGER: logging.Logger = NamedLogger()
     _PEM_PATH: Path = ROOT_DIR / "resources/temp/system_ca.pem"
-    _CERTIFICATION_EXPIRATION: int = 24 * 60 * 60
     _PAUSE_SECONDS_FREQUENCY_LIMITED: int = 10 * 60
     _PAUSE_SECONDS_502_503: int = 5
     _PAUSE_SECONDS_520: int = 60
     _PAUSE_SECONDS_521: int = 6 * 60 * 60  # 网站维护时暂停访问6小时
     _REQUEST_DELAY: int = 2
     _MAX_SLEEP_INTERVAL: int = 60 * 60
-    _OCCASIONAL_EXCEPTION_PAUSE_SECONDS: int = 1
-    _CONNECTION_EXCEPTION_PAUSE_SECONDS: int = 30
     _SSL_ERROR_MESSAGE = "Failed to perform, curl: (60) SSL certificate problem: unable to get local issuer certificate"
 
     def __init__(self, *, auth: AuthTypes | None = None, params: QueryParamTypes | None = None,
@@ -80,7 +77,7 @@ class _NonBrowserClient(Client):
                                            .pattern("store.steampowered.com/api/appdetails")
                                            .limit(5 * 60, 200))
         event_hooks_tmp = {
-            "request": [self._throttle, _NonBrowserClient._add_headers],
+            "request": [self._throttle, _NonBrowserClient._custom_headers],
             "response": [self._log_status_and_save_cookies],
         }
         if event_hooks:
@@ -90,9 +87,9 @@ class _NonBrowserClient(Client):
             }
         event_hooks = event_hooks_tmp
 
-        # impersonate="firefox147"：模拟Firefox浏览器147版本的TLS指纹
         if not transport:
             _NonBrowserClient._refresh_ca()
+            # impersonate="firefox147"：模拟Firefox浏览器147版本的TLS指纹
             transport = CurlTransport(impersonate="firefox147", # 模拟Firefox浏览器147版本的TLS指纹
                                       curl_options={
                                           CurlOpt.CAINFO: str(_NonBrowserClient._PEM_PATH), # 使用系统证书验证网站身份
@@ -128,8 +125,8 @@ class _NonBrowserClient(Client):
                 ) -> Response:
         """给request方法加上延迟和异常重试"""
         i: int = 0
-        unconnected_interval = _NonBrowserClient._CONNECTION_EXCEPTION_PAUSE_SECONDS
-        slow_interval = _NonBrowserClient._OCCASIONAL_EXCEPTION_PAUSE_SECONDS
+        unconnected_interval = 30
+        slow_interval = 1
         while True:
             try:
                 i += 1
@@ -156,7 +153,7 @@ class _NonBrowserClient(Client):
                     if _NonBrowserClient._refresh_ca():
                         continue
                 raise
-        raise "避免PyCharm警告返回None"
+        raise RuntimeError("避免PyCharm警告返回None")
 
     @override
     def post(self, url: URL | str, *, content: RequestContent | None = None, data: RequestData | None = None,
@@ -219,7 +216,7 @@ class _NonBrowserClient(Client):
         self._api_throttle.wait_and_record(str(request.url))
 
     @staticmethod
-    def _add_headers(request: Request):
+    def _custom_headers(request: Request):
         request.headers.update(Header.specific_for(request))
 
     def _log_status_and_save_cookies(self, response: Response):
@@ -273,8 +270,8 @@ class _NonBrowserClient(Client):
     @classmethod
     def _refresh_ca(cls) -> bool:
         """
-        重建此应用使用证书
-        :return: 如果本地缓存的证书与系统证书相同，则返回True，否则返回False
+        重建此应用使用的证书
+        :return: 如果重建证书，则返回True，否则返回False
         """
         create_file_if_not_exists(cls._PEM_PATH)
         system_certs = ssl.create_default_context().get_ca_certs(binary_form=True)

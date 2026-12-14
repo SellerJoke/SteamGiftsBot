@@ -12,22 +12,20 @@ class StatusIO:
     """读写应用状态的类"""
     _STATUS_PATH: Path = ROOT_DIR / "resources/persistence/status.dill"
     _DEFAULT_STATUS: Status = Status(username=None, points=0, points_update_timestamp=int(time.time()), xsrf_token=None)
-    _status: Status = None
+    _status: Status
 
     @classmethod
     def load(cls) -> Status:
         """读取状态"""
-        if cls._status is None:
+        if not hasattr(cls, "_status"):
             cls._load()
-        assert cls._status is not None
         return cls._status.copy()
 
     @classmethod
     def save(cls, status: Status):
         """保存状态"""
-        if cls._status is None:
+        if not hasattr(cls, "_status"):
             cls._load()
-        assert cls._status is not None
         for key, value in status.items():
             # noinspection PyTypedDict
             if cls._status.get(key) != value:
@@ -47,7 +45,7 @@ class StatusIO:
     @classmethod
     def _save(cls):
         """保存内存中的状态到文件"""
-        if cls._status is None:
+        if not hasattr(cls, "_status"):
             raise Exception("保存状态前必须先加载状态")
         create_file_if_not_exists(cls._STATUS_PATH)
         with open(cls._STATUS_PATH, "wb") as f:

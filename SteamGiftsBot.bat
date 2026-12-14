@@ -101,8 +101,6 @@ set "UV_CACHE="
 for /f "delims=" %%c in ('uv cache dir 2^>nul') do set "UV_CACHE=%%c"
 if defined UV_CACHE if /i not "%UV_CACHE:~0,2%"=="%~d0" set "UV_LINK_MODE=copy"
 
-:: 解释器选择完全交给 uv：按 pyproject.toml 的 requires-python 复用本机已装 Python，缺失时才自动下载
-
 :uv_sync
 echo 同步运行环境...
 uv sync

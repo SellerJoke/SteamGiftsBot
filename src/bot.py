@@ -191,7 +191,9 @@ class Bot:
         outdated_pkg_app_infos: set[IdName] = {
             to_id_name(app) for pkg in queried_packages for app in pkg.apps if not app.fresh
         }
+        # 未过期的app_infos
         queried_fresh_app_infos: set[IdName] = {to_id_name(app) for app in queried_apps if app.fresh}
+        # 从未过期的app_infos中提取的app_ids，与上面的app_infos一同用于去除未过期的app，剩下的都是过期的app，都需要重新获取
         queried_fresh_app_ids: set[int] = {id_ for id_, _ in queried_fresh_app_infos}
         # 合并querying_giveaway_app_infos、outdated_giveaway_app_infos、outdated_giveaway_pkg_app_infos、outdated_pkg_app_infos，
         # 移除已查询到的未过期的app_infos

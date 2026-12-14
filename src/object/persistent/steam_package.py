@@ -56,7 +56,7 @@ class SteamPackage(IntPKMixin, NameMixin, WonOrOwnedMixin, AvailableMixin, Updat
         # 计算package类型的游戏包的威尔逊评分时只计入游戏的评分
         # 问：为什么这里把类型为None的也计入？
         # 答：因为可能未能从Steam获取到某些app的信息，此时它的类型不确定，只能填None，为了不错过可能是游戏的app，只能把它也计入
-        game_wilson_scores = [app.wilson_score for app in self.apps if app.type == "game" or app.type is None]
+        game_wilson_scores = [app.wilson_score for app in self.apps if app.type in ("game", None)]
         if len(game_wilson_scores) == 0:
             return 0
         return sum(game_wilson_scores) / len(game_wilson_scores)
@@ -64,7 +64,7 @@ class SteamPackage(IntPKMixin, NameMixin, WonOrOwnedMixin, AvailableMixin, Updat
     @property
     def fresh(self) -> bool:
         """
-        :return: 包内的应用评价信息是否在有效期内
+        :return: Package的元信息是否在有效期内
         """
         passed_time: int = int(time.time()) - self.update_timestamp
         return passed_time <= SteamPackage._UPDATE_INTERVAL if self.available else \

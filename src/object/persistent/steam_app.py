@@ -81,7 +81,7 @@ class SteamApp(IntPKMixin, NameMixin, WonOrOwnedMixin, AvailableMixin, UpdateTim
     @property
     def fresh(self) -> bool:
         """
-        :return: 应用评价信息是否在有效期内
+        :return: App信息（元信息和评价）是否在有效期内
         """
         passed_time: int = int(time.time()) - self.update_timestamp
         return passed_time <= SteamApp._UPDATE_INTERVAL if self.available else \

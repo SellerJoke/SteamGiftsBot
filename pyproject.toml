@@ -6,8 +6,8 @@ readme = "README.md"
 requires-python = ">=3.12,<3.15"
 dependencies = [
     "httpx-curl-cffi==0.1.7",
-    "httpx",
-    "curl-cffi",
+    "httpx",    # httpx是httpx-curl-cffi的依赖，在代码中使用了httpx的api，所以需要指定httpx，但忽略版本
+    "curl-cffi",    # curl-cffi是httpx-curl-cffi的依赖，在代码中使用了curl-cffi的api，所以需要指定curl-cffi，但忽略版本
     "h2==4.4.1",
     "brotli==1.2.1",
     "zstandard==0.26.0",

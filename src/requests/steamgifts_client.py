@@ -1,6 +1,7 @@
 import logging
 import time
 from json import JSONDecodeError
+from typing import Any
 
 from bs4 import BeautifulSoup, Tag
 from httpx import Response
@@ -15,7 +16,7 @@ from src.object.persistent.steam_package import SteamPackage
 # noinspection PyUnusedImports
 from src.object.persistent.user import User
 from src.object.value import GiveawayData
-from src.persistence.config_io import ConfigIO
+from src.persistence.config_io import ConfigIO, PHPSESSID
 from src.persistence.status_io import StatusIO
 from src.requests.non_browser_client import get_non_browser_client
 from src.util.convertor import data2giveaway
@@ -45,7 +46,6 @@ class _SteamGiftsClient:
         self._index_soup: BeautifulSoup | None = None
         self._load_config_session_id()
         if self.logged_in_steamgifts:
-            # noinspection PyTypeChecker
             self._status: Status = _SteamGiftsClient._resolve_status(self._index_soup)
         else:
             self._update_status()
@@ -126,6 +126,7 @@ class _SteamGiftsClient:
         :param inserting: 是否参加
         :param giveaway: 赠送对象
         :param response: 响应对象
+        :return: 是否成功
         """
         # 参加赠送的响应分类
         # 1. 参加成功
@@ -176,16 +177,19 @@ class _SteamGiftsClient:
                                                f"中奖概率{giveaway.winning_probability * 1000:>7.2f}‰  "
                                                f"评级{giveaway.rank * 1000:>7.1f}")
             else:
-                _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - {'已参加' if inserting else '未参加'}")
+                _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - {'已参加' if inserting else '未参加'}\n"
+                                                  f"剩余点数{self.points:>4d}  "
+                                                  f"Wilson评分{giveaway.wilson_score:>6.3f}  "
+                                                  f"中奖概率{giveaway.winning_probability * 1000:>7.2f}‰  "
+                                                  f"评级{giveaway.rank * 1000:>7.1f}")
             return True
         elif data["type"] == "error":
             self.points = int(data["points"])
             if inserting:
                 if (msg := data.get("msg")) == "Not Enough Points":
-                    # FIXME 当赠送已参加且点数不足以参加此赠送时，msg的值也会是"Not Enough Points"，
-                    #  此时实际已参加赠送，但entered属性的值为False。
-                    #  当请求成功发出但超时没收到响应后，就会再次发出相同请求，从而造成上述情况。
-                    #  不是很好修，不修了。
+                    # FIXME 当请求成功发出，服务端记录成功参赠并扣除点数，
+                    #  但如果超时没收到响应就会再次发出相同请求，本次请求参赠可能会点数会不足，
+                    #  导致返回msg: "Not Enough Points"。此时服务端赠送状态为已参赠，而本地记录的giveaway.entered为False。
                     _SteamGiftsClient._LOGGER.warning(f"未能{operate_giveaway} - 点数不足，当前点数{self.points}，"
                                                       f"需要{giveaway.points}点数")
                 elif msg == "Previously Won":
@@ -211,18 +215,18 @@ class _SteamGiftsClient:
         1. 从配置文件中读取PHPSESSID到self._client
         2. 如果配置文件中的PHPSESSID无效，则使用之前使用过的PHPSESSID
         """
-        config = ConfigIO.load()
-        config_phpsessid: str | None = config.get("PHPSESSID")
-        old_phpsessid = self._client.get_cookie("PHPSESSID", domain=".www.steamgifts.com", path="/")
-        if config_phpsessid and old_phpsessid != config_phpsessid:
-            self._client.set_cookie("PHPSESSID", config_phpsessid, domain=".www.steamgifts.com", path="/")
+        config: dict[str, Any] = ConfigIO.load()
+        config_phpsessid: str | None = config.get(PHPSESSID)
+        cookie_file_phpsessid = self._client.get_cookie(PHPSESSID, domain=".www.steamgifts.com", path="/")
+        if config_phpsessid and cookie_file_phpsessid != config_phpsessid:
+            self._client.set_cookie(PHPSESSID, config_phpsessid, domain=".www.steamgifts.com", path="/")
             if not self._fetch_login_status():
                 _SteamGiftsClient._LOGGER.error(f'{ConfigIO.CONFIG_PATH}中配置的PHPSESSID: "{config_phpsessid}"无效')
                 self._index_soup = None
-                if old_phpsessid:
-                    self._client.set_cookie("PHPSESSID", old_phpsessid, domain=".www.steamgifts.com", path="/")
+                if cookie_file_phpsessid:
+                    self._client.set_cookie(PHPSESSID, cookie_file_phpsessid, domain=".www.steamgifts.com", path="/")
                 else:
-                    self._client.delete_cookie("PHPSESSID", domain=".www.steamgifts.com", path="/")
+                    self._client.delete_cookie(PHPSESSID, domain=".www.steamgifts.com", path="/")
 
     def update_points(self):
         if time.time() - self._status['points_update_timestamp'] > 10 * 60:
@@ -235,8 +239,7 @@ class _SteamGiftsClient:
     def _update_status(self):
         """更新用户状态，包括积分和xsrf token"""
         self._ensure_login()
-        # noinspection PyTypeChecker
-        self._status = _SteamGiftsClient._resolve_status(self._index_soup)
+        self._status: Status = _SteamGiftsClient._resolve_status(self._index_soup)
 
     def _ensure_login(self):
         while not self._fetch_login_status():
@@ -254,7 +257,7 @@ class _SteamGiftsClient:
                            "6. 复制PHPSESSID右侧的Cookie值并在此处粘贴：")
         while not ConfigIO.validate_phpsessid(session_id):
             session_id = input("SessionId格式不正确，应为48位小写字母、数字的组合，请检查后重新输入：")
-        self._client.set_cookie("PHPSESSID", session_id, domain=".www.steamgifts.com", path="/")
+        self._client.set_cookie(PHPSESSID, session_id, domain=".www.steamgifts.com", path="/")
 
     @property
     def logged_in_steamgifts(self) -> bool:
@@ -282,28 +285,28 @@ class _SteamGiftsClient:
         return BeautifulSoup(response.text, "html.parser")
 
     @classmethod
-    def _resolve_status(cls, index_soup: BeautifulSoup) -> Status:
+    def _resolve_status(cls, index_soup: BeautifulSoup | None) -> Status:
         """从首页提取用户状态，包括用户名、xsrf token和积分"""
+        if index_soup is None:
+            raise Exception("无法解析空的首页")
         status: Status = {
             'username': None,
             'xsrf_token': None,
             'points': -1,
             'points_update_timestamp': int(time.time())
         }
-        if index_soup is None:
-            raise Exception("未获取到首页内容")
-        username_tag: Tag | None = index_soup.select_one(_SteamGiftsClient._USERNAME_SELECTOR)
+        username_tag: Tag | None = index_soup.select_one(cls._USERNAME_SELECTOR)
         if username_tag is None or not username_tag.has_attr("href"):
             raise Exception("未在网页中找到用户名")
         href: str = str(username_tag.get("href"))
         if not href.startswith("/user/"):
             raise Exception(f"href属性值\"{href}\"不符合/user/[username]格式")
         status['username'] = href.removeprefix("/user/")
-        xsrf_token_tag: Tag | None = index_soup.select_one(_SteamGiftsClient._XSRF_SELECTOR)
+        xsrf_token_tag: Tag | None = index_soup.select_one(cls._XSRF_SELECTOR)
         if xsrf_token_tag is None:
             raise Exception("未在网页中找到xsrf token")
         status['xsrf_token'] = str(xsrf_token_tag.get("value"))
-        points_tag: Tag | None = index_soup.select_one(_SteamGiftsClient._POINTS_SELECTOR)
+        points_tag: Tag | None = index_soup.select_one(cls._POINTS_SELECTOR)
         if points_tag is None:
             raise Exception("未在网页中找到积分")
         status['points'] = int(points_tag.text)

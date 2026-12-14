@@ -17,7 +17,7 @@ class CookieIO:
     _DEFAULT_COOKIES: Cookies = Cookies()
     # 上次保存Cookie的时间
     _save_time: float = 0
-    # 从文件加载的Cookie，每次保存新Cookie到本地文件时，也会更新此字段
+    # 从文件加载的Cookie，每次保存新Cookie到本地文件时，也会更新此属性
     _cookies: Cookies
 
     @classmethod
@@ -25,7 +25,7 @@ class CookieIO:
         """
         满足以下任意条件，保存Cookies到本地文件
         1. 要保存的Cookies和现存的Cookies至少有1个字段不相同
-        2. 上次保存时间超过10分钟（暂定）
+        2. 上次保存时间超过30分钟（暂定）
         """
         if not hasattr(cls, "_cookies"):
             cls._load()

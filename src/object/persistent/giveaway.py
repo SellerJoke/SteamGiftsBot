@@ -135,9 +135,11 @@ class Giveaway(IntPKMixin, AvailableMixin, UpdateTimestampMixin, Base):
         """
         if self.entry_count == 0:
             return 1
-        result = self.copies / self.entry_count * \
-                 (self.update_timestamp - self.start_timestamp) / (self.end_timestamp - self.start_timestamp)
-        return result if result < 1 else 1
+        if self.update_timestamp < self.start_timestamp:
+            return 0
+        probability = self.copies / self.entry_count * \
+                      (self.update_timestamp - self.start_timestamp) / (self.end_timestamp - self.start_timestamp)
+        return min(probability, 1)
 
     @property
     def rank(self) -> float:

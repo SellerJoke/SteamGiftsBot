@@ -148,9 +148,9 @@ class Header:
         _HeadersPicker(
             "SteamRating",
             {
-                # 此请求是用浏览器打开Steam App商店页下滑到测评时看到浏览器自己发出的，可靠性100%
-                # FIXME 浏览器的实际请求头还带一个Referer，指向app的商店页，但这个网址最后的游戏名拼起来比较困难，
-                #  所以暂时不考虑，下面请求类似
+                # 此请求是用浏览器打开Steam App商店页下滑到测评时看到浏览器自己发出的，100%可靠
+                # FIXME 浏览器的实际请求头还带一个Referer，指向app的商店页，
+                #  但网址最后的游戏名拼起来比较困难，所以暂时不考虑
                 "Accept": "*/*",
                 "Priority": "u=4",
                 "Sec-Fetch-Dest": "empty",
@@ -167,7 +167,7 @@ class Header:
             "SteamPackageDetails",
             {
                 # 此请求是用浏览器打开Steam Package商店页，看到浏览器AugmentedSteam扩展发出的，比较可靠
-                # FIXME 省略请求头Referer，Referer的值为https://store.steampowered.com/sub/:packageid/，
+                # FIXME 访问此url需要动态请求头Referer，值为https://store.steampowered.com/sub/:packageid/，
                 #  可以在访问此接口时传入Referer请求头，但是目前没有代码使用此接口，所以暂时不管了
                 "Accept": "*/*",
                 "Priority": "u=4",
@@ -201,7 +201,7 @@ class Header:
         _HeadersPicker(
             "SteamCommunity",
             {
-                # 此请求头是在浏览器访问Steam 社区页面时真实发出的请求的请求头，可靠性100%
+                # 此请求头是在浏览器访问Steam 社区页面时真实发出的请求的请求头，100%可靠
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 "Priority": "u=0, i",
                 "Sec-Fetch-Dest": "document",
@@ -232,7 +232,7 @@ class Header:
         _HeadersPicker(
             "SteamAppHeaderPic",
             {
-                # 此请求头是在浏览器访问商店App页面时真实发出的图片请求的请求头，可靠性100%
+                # 此请求头是在浏览器访问商店App页面时真实发出的图片请求的请求头，100%可靠
                 "Accept": "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
                 "Priority": "u=5, i",
                 "Referer": "https://store.steampowered.com/",
@@ -263,7 +263,7 @@ class Header:
         _HeadersPicker(
             "SteamSubHeaderPic",
             {
-                # 此请求头是在浏览器访问商店Package页面时真实发出的图片请求的请求头，可靠性100%
+                # 此请求头是在浏览器访问商店Package页面时真实发出的图片请求的请求头，100%可靠
                 "Accept": "image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
                 "Priority": "u=5, i",
                 "Referer": "https://store.steampowered.com/",
@@ -294,7 +294,7 @@ class Header:
         _HeadersPicker(
             "SteamGifts-Homepage",
             {
-                # 此请求头是在浏览器访问SteamGifts首页时真实发出的请求的请求头，可靠性100%
+                # 此请求头是在浏览器访问SteamGifts首页时真实发出的请求的请求头，100%可靠
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                 "Priority": "u=0, i",
                 "Sec-Fetch-Dest": "document",
@@ -324,7 +324,7 @@ class Header:
         _HeadersPicker(
             "SteamGiftsEntryOperationInHomepage",
             {
-                # 此请求头是在浏览器在SteamGifts首页参赠/退赠时真实发出的请求的请求头，可靠性100%
+                # 此请求头是在浏览器在SteamGifts首页参赠/退赠时真实发出的请求的请求头，100%可靠
                 "Accept": "*/*",
                 "Origin": "https://www.steamgifts.com",
                 "Priority": "u=0",
@@ -341,7 +341,7 @@ class Header:
         _HeadersPicker(
             "SteamGiftsEntryOperationInGiveawayDetail",
             {
-                # 此请求头是在浏览器在SteamGifts赠送详情页参赠/退赠时真实发出的请求的请求头，可靠性100%
+                # 此请求头是在浏览器在SteamGifts赠送详情页参赠/退赠时真实发出的请求的请求头，100%可靠
                 "Accept": "application/json, text/javascript, */*; q=0.01",
                 "Origin": "https://www.steamgifts.com",
                 "Priority": "u=0",

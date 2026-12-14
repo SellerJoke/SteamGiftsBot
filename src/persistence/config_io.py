@@ -7,6 +7,8 @@ import yaml
 
 from src.const.path import ROOT_DIR
 
+PHPSESSID = "PHPSESSID"
+
 
 class ConfigIO:
     """读取配置文件的类"""
@@ -17,7 +19,7 @@ class ConfigIO:
             "show-sql": True,
             "debug": True,
         },
-        "PHPSESSID": None
+        PHPSESSID: None
     }
     _PHPSESSID_REGEX = re.compile(r"^[a-z0-9]{48}$")
 
@@ -28,7 +30,7 @@ class ConfigIO:
             return copy.deepcopy(cls._DEFAULT_CONFIG)
         with open(cls.CONFIG_PATH, "r", encoding="utf-8") as f:
             config: dict[str, Any] = yaml.safe_load(f)
-            phpsessid: str | None = config.get("phpsessid")
+            phpsessid: str | None = config.get(PHPSESSID)
             if phpsessid and not cls.validate_phpsessid(phpsessid):
                 raise Exception(f"{cls.CONFIG_PATH}配置文件中的phpsessid格式不正确，应为48位小写字母、数字的组合，请检查")
             return config

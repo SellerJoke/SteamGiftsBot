@@ -43,11 +43,13 @@ class _SteamClient:
         "https://steamcdn-a.akamaihd.net/steam/subs/{}/header_586x192.jpg",
         "https://media.steampowered.com/steam/subs/{}/header_586x192.jpg"
     ]   # 获取Steam Package封面图片的URL，用于判断Steam Package是否存在
-    _PLAYER_COUNT_URL = 'https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/'    # 获取Steam App当前玩家数，辅助判断Steam App是否存在
+    # 获取Steam App当前玩家数，辅助判断Steam App是否存在
+    _PLAYER_COUNT_URL = 'https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/'
     _COMMUNITY_URL = "https://steamcommunity.com/app/{}/"   # Steam App社区页面，用于获取Steam App的name字段
     _APP_DETAILS_URL = "https://store.steampowered.com/api/appdetails"  # 获取Steam App详情，限流200次/5分钟
     _APP_VIEWS_URL = "https://store.steampowered.com/ajaxappreviews/{}" # 获取Steam App评价
-    _PACKAGES_DETAILS_URL = "https://store.steampowered.com/actions/ajaxresolvepackages"    # 批量获取Steam Package详情，一次最多获取200个
+    # 批量获取Steam Package元信息，一次最多获取200个
+    _PACKAGES_DETAILS_URL = "https://store.steampowered.com/actions/ajaxresolvepackages"
     _PACKAGE_CHUNK_SIZE: int = 200
     _COUNTRY_CODES = ("cn", "hk", "mo", "tw", "sg", "us")
     _RESPONSE_LANGUAGE_PARAM = {'l': 'schinese'}
@@ -75,12 +77,12 @@ class _SteamClient:
         """
         获取Steam App详情
         :param id_or_id_name: Steam App ID或名字对象
-        :return: Steam App详情
+        :return: SteamApp实体类
         """
         id_, name = id_or_id_name if isinstance(id_or_id_name, IdName) else (id_or_id_name, None)
         app_views = self._fetch_app_views(id_)
         if not app_views:
-            if not name:
+            if name is None:
                 name = self._fetch_app_name(id_)
                 if name is None:
                     if not self._check_app_exists(id_):
@@ -106,9 +108,9 @@ class _SteamClient:
 
     def fetch_steam_apps(self, id_or_id_names: Collection[int | IdName]) -> list[SteamApp]:
         """
-        批量获取Steam App详情
+        批量查询Steam App详情
         :param id_or_id_names: Steam App ID和名字的集合
-        :return: Steam App详情列表
+        :return: SteamApp实体类列表
         """
         if not id_or_id_names:
             return []
@@ -123,9 +125,9 @@ class _SteamClient:
 
     def fetch_steam_packages(self, id_or_id_names: Collection[int | IdName]) -> list[SteamPackage]:
         """
-        批量获取Steam Package详情
+        批量查询Steam Package详情
         :param id_or_id_names: Steam Package ID和名字的集合
-        :return: Steam Package详情列表
+        :return: SteamPackage实体类列表
         """
         if not id_or_id_names:
             return []
@@ -159,7 +161,7 @@ class _SteamClient:
                 if self._check_package_exists(id_):
                     not_retrieved_packages.append(SteamPackage(id_=id_, name=name, appids=[], available=False))
         all_steam_packages.extend(not_retrieved_packages)
-        _SteamClient._LOGGER.info(f"批量请求Steam Package {ids}，获取到{len(all_steam_packages)}/{len(ids)}个详情\n"
+        _SteamClient._LOGGER.info(f"批量请求Steam Package {ids}，获取到{len(all_steam_packages)}/{len(ids)}个实体类\n"
                                   f"{'\n'.join(map(str, all_steam_packages))}")
         return all_steam_packages
 
@@ -201,8 +203,8 @@ class _SteamClient:
         """
         for header_url in _SteamClient._APP_HEADER_URLS:
             response: Response = self._client.head(header_url.format(id_))
-            if (response.status_code == 200 or response.status_code == 304) and \
-                    'image/' in response.headers['Content-Type']:
+            if (response.status_code == 200 and 'image/' in response.headers['Content-Type']) \
+                    or response.status_code == 304:
                 return True
         # origin参数模仿真实浏览器调用（见SteamDatabase/BrowserExtension的FetchSteamApiCurrentPlayers）：
         # 该接口只有在带origin=<Steam域>时才返回Access-Control-Allow-Origin，带上可使请求特征与实际调用一致
