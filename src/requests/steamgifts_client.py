@@ -18,7 +18,7 @@ from src.object.persistent.user import User
 from src.object.value import GiveawayData
 from src.persistence.config_io import ConfigIO
 from src.persistence.status_io import StatusIO
-from src.requests.non_browser_client import NON_BROWSER_CLIENT
+from src.requests.non_browser_client import get_non_browser_client
 from src.util.convertor import data2giveaway
 
 
@@ -41,8 +41,7 @@ class _SteamGiftsClient:
         3. 使用_client获取首页soup，更新_index_soup字段，从首页soup中获取登录状态
         4. 如果登录状态为已登录，更新_points、_points_update_timestamp、_index_update_timestamp、_xsrf_token字段
         """
-        locale.setlocale(locale.LC_ALL, "en_US")
-        self._client = NON_BROWSER_CLIENT
+        self._client = get_non_browser_client()
         self._status: Status = StatusIO.load()
         self._index_soup: BeautifulSoup | None = None
         self._load_config_session_id()
@@ -312,7 +311,14 @@ class _SteamGiftsClient:
         status['points_update_timestamp'] = int(time.time())
         return status
 
-STEAMGIFTS_CLIENT: _SteamGiftsClient = _SteamGiftsClient()
+_STEAMGIFTS_CLIENT: _SteamGiftsClient | None = None
+
+def get_steamgifts_client() -> _SteamGiftsClient:
+    global _STEAMGIFTS_CLIENT
+    if _STEAMGIFTS_CLIENT is None:
+        _STEAMGIFTS_CLIENT = _SteamGiftsClient()
+    # noinspection PyTypeChecker
+    return _STEAMGIFTS_CLIENT
 
 if __name__ == "__main__":
     pass

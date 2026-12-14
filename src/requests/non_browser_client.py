@@ -296,7 +296,14 @@ class _NonBrowserClient(Client):
         return False
 
 
-NON_BROWSER_CLIENT: _NonBrowserClient = _NonBrowserClient()
+_NON_BROWSER_CLIENT: _NonBrowserClient | None = None
+
+def get_non_browser_client() -> _NonBrowserClient:
+    global _NON_BROWSER_CLIENT
+    if _NON_BROWSER_CLIENT is None:
+        _NON_BROWSER_CLIENT = _NonBrowserClient()
+    # noinspection PyTypeChecker
+    return _NON_BROWSER_CLIENT
 
 if __name__ == '__main__':
     pass

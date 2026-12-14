@@ -12,8 +12,7 @@ from src.object.persistent.steam_app import SteamApp
 from src.object.persistent.steam_package import SteamPackage
 # noinspection PyUnusedImports
 from src.object.persistent.user import User
-from src.requests.non_browser_client import NON_BROWSER_CLIENT
-from src.requests.util import is_steam_app_reviews_rate_limited, PAUSE_MINUTES_STEAM_API_LIMITED
+from src.requests.non_browser_client import get_non_browser_client
 from src.util.convertor import data_list2packages
 from src.util.exceptions import PauseNeededException
 
@@ -63,7 +62,7 @@ class _SteamClient:
     _APP_NAME_REGEX: re.Pattern = re.compile(r'<title>.+:: (.*)</title>')
 
     def __init__(self):
-        self._client = NON_BROWSER_CLIENT
+        self._client = get_non_browser_client()
 
     def __enter__(self):
         return self
@@ -242,7 +241,14 @@ class _SteamClient:
         return False
 
 
-STEAM_CLIENT: _SteamClient = _SteamClient()
+_STEAM_CLIENT: _SteamClient | None = None
+
+def get_steam_client() -> _SteamClient:
+    global _STEAM_CLIENT
+    if _STEAM_CLIENT is None:
+        _STEAM_CLIENT = _SteamClient()
+    # noinspection PyTypeChecker
+    return _STEAM_CLIENT
 
 if __name__ == "__main__":
     pass
