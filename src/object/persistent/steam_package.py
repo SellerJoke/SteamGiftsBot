@@ -1,11 +1,10 @@
 import time
 from typing import TYPE_CHECKING
 
-from sqlalchemy import VARCHAR
-from sqlalchemy.orm import Mapped, relationship, mapped_column
+from sqlalchemy.orm import Mapped, relationship
 
 from src.object.persistent.base_entity import Base, IntPKMixin, UpdateTimestampMixin, AvailableMixin, \
-    WonOrOwnedMixin
+    WonOrOwnedMixin, NameMixin
 from src.object.persistent.package_app import PACKAGE_APP
 
 if TYPE_CHECKING:
@@ -13,7 +12,7 @@ if TYPE_CHECKING:
     from src.object.persistent.giveaway import Giveaway
 
 
-class SteamPackage(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin, Base):
+class SteamPackage(IntPKMixin, NameMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin, Base):
     """Steam Package实体类"""
 
     _UPDATE_INTERVAL = 30 * 24 * 60 * 60 # Steam包信息更新间隔：30天
@@ -21,8 +20,6 @@ class SteamPackage(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampM
 
     __tablename__ = "steam_package"
     __table_args__ = {'extend_existing': True}
-
-    name: Mapped[str | None] = mapped_column(VARCHAR(255), index=True)
 
     apps: Mapped[list[SteamApp]] = \
         relationship(secondary=PACKAGE_APP, primaryjoin="SteamPackage.id == package_app.c.package_id",

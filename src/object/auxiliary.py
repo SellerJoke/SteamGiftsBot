@@ -4,7 +4,7 @@ from typing import NamedTuple
 class IdName(NamedTuple):
     """定义Steam App和Steam Package信息元组结构（包含id和name）"""
     id: int
-    name: str
+    name: str | None
 
     def __eq__(self, other):
         return isinstance(other, IdName) and self.id == other.id

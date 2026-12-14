@@ -5,7 +5,7 @@ from sqlalchemy import VARCHAR, INTEGER
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.object.persistent.base_entity import Base, IntPKMixin, UpdateTimestampMixin, AvailableMixin, \
-    WonOrOwnedMixin
+    WonOrOwnedMixin, NameMixin
 from src.object.persistent.package_app import PACKAGE_APP
 
 if TYPE_CHECKING:
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from src.object.persistent.steam_package import SteamPackage
 
 
-class SteamApp(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin, Base):
+class SteamApp(IntPKMixin, NameMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin, Base):
     """Steam App实体类"""
 
     _UPDATE_INTERVAL = 7 * 24 * 60 * 60 # App信息更新间隔：7天
@@ -23,7 +23,6 @@ class SteamApp(IntPKMixin, WonOrOwnedMixin, AvailableMixin, UpdateTimestampMixin
     __table_args__ = {'extend_existing': True}
     __mapper_args__ = {'eager_defaults': True}
 
-    name: Mapped[str | None] = mapped_column(VARCHAR(255), index=True)
     # 类别包括game、music、series、video、dlc、advertising、mod?、hardware?、demo?、ebook?、tutorial?
     type: Mapped[str | None] = mapped_column(VARCHAR(11))
     total_positive: Mapped[int] = mapped_column(INTEGER, nullable=False)
