@@ -21,6 +21,7 @@ class _SteamClient:
     """与Steam进行请求交互的客户端"""
     _LOGGER: logging.Logger = NamedLogger()
     _APP_HEADER_URLS = [
+        "https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/{}/header.jpg",
         "https://shared.st.dl.eccdnx.com/store_item_assets/steam/apps/{}/header.jpg",
         "https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/{}/header.jpg",
         "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{}/header.jpg",
@@ -32,6 +33,7 @@ class _SteamClient:
         "https://media.steampowered.com/steam/apps/{}/header.jpg"
     ]   # 获取Steam App封面图片的URL，用于判断Steam App是否存在
     _SUB_HEADER_URLS = [
+        "https://shared.cdn.queniuqe.com/store_item_assets/steam/subs/{}/header_586x192.jpg",
         "https://shared.st.dl.eccdnx.com/store_item_assets/steam/subs/{}/header_586x192.jpg",
         "https://shared.akamai.steamstatic.com/store_item_assets/steam/subs/{}/header_586x192.jpg",
         "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/subs/{}/header_586x192.jpg",

@@ -244,17 +244,18 @@ class Header:
             },
             _MethodMatcher("HEAD"),
             # 下面的url正则表达式匹配的url示例如下：
-            # 1. shared.st.dl.eccdnx.com/store_item_assets/steam/apps/440/header.jpg
-            # 2. shared.akamai.steamstatic.com/store_item_assets/steam/apps/440/header.jpg
-            # 3. shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/440/header.jpg
-            # 4. shared.fastly.steamstatic.com/store_item_assets/steam/apps/440/header.jpg
-            # 5. cdn.akamai.steamstatic.com/steam/apps/440/header.jpg
-            # 6. cdn.cloudflare.steamstatic.com/steam/apps/440/header.jpg
-            # 7. cdn.fastly.steamstatic.com/steam/apps/440/header.jpg
-            # 8. media.steampowered.com/steam/apps/440/header.jpg
-            # 9. steamcdn-a.akamaihd.net/steam/apps/440/header.jpg
-            _UrlMatcher(re.compile(r"(shared\.(st\.dl\.eccdnx|(akamai|cloudflare|fastly)\.steamstatic)\.com"
-                                   r"/store_item_assets/steam/apps/[0-9]{1,30}/header\.jpg)"
+            # 1. shared.cdn.queniuqe.com/store_item_assets/steam/apps/440/header.jpg
+            # 2. shared.st.dl.eccdnx.com/store_item_assets/steam/apps/440/header.jpg
+            # 3. shared.akamai.steamstatic.com/store_item_assets/steam/apps/440/header.jpg
+            # 4. shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/440/header.jpg
+            # 5. shared.fastly.steamstatic.com/store_item_assets/steam/apps/440/header.jpg
+            # 6. cdn.akamai.steamstatic.com/steam/apps/440/header.jpg
+            # 7. cdn.cloudflare.steamstatic.com/steam/apps/440/header.jpg
+            # 8. cdn.fastly.steamstatic.com/steam/apps/440/header.jpg
+            # 9. media.steampowered.com/steam/apps/440/header.jpg
+            # 10. steamcdn-a.akamaihd.net/steam/apps/440/header.jpg
+            _UrlMatcher(re.compile(r"(shared\.(cdn\.queniuqe|st\.dl\.eccdnx|(akamai|cloudflare|fastly)\.steamstatic)"
+                                   r"\.com/store_item_assets/steam/apps/[0-9]{1,30}/header\.jpg)"
                                    r"|(((cdn\.(akamai|cloudflare|fastly)\.steamstatic|media\.steampowered)\.com"
                                    r"|steamcdn-a\.akamaihd\.net)"
                                    r"/steam/apps/[0-9]{1,30}/header\.jpg)")),
@@ -274,17 +275,18 @@ class Header:
             },
             _MethodMatcher("HEAD"),
             # 下面的url正则表达式匹配的url示例如下：
-            # 1. shared.st.dl.eccdnx.com/store_item_assets/steam/subs/469/header_586x192.jpg
-            # 2. shared.akamai.steamstatic.com/store_item_assets/steam/subs/440/header_586x192.jpg
-            # 3. shared.cloudflare.steamstatic.com/store_item_assets/steam/subs/440/header_586x192.jpg
-            # 4. shared.fastly.steamstatic.com/store_item_assets/steam/subs/440/header_586x192.jpg
-            # 5. cdn.akamai.steamstatic.com/steam/subs/440/header_586x192.jpg
-            # 6. cdn.cloudflare.steamstatic.com/steam/subs/440/header_586x192.jpg
-            # 7. cdn.fastly.steamstatic.com/steam/subs/440/header_586x192.jpg
-            # 8. media.steampowered.com/steam/subs/440/header_586x192.jpg
-            # 9. steamcdn-a.akamaihd.net/steam/subs/440/header_586x192.jpg
-            _UrlMatcher(re.compile(r"(shared\.(st\.dl\.eccdnx|(akamai|cloudflare|fastly)\.steamstatic)\.com"
-                                   r"/store_item_assets/steam/subs/[0-9]{1,30}/header_586x192\.jpg)"
+            # 1. shared.cdn.queniuqe.com/store_item_assets/steam/subs/469/header_586x192.jpg
+            # 2. shared.st.dl.eccdnx.com/store_item_assets/steam/subs/469/header_586x192.jpg
+            # 3. shared.akamai.steamstatic.com/store_item_assets/steam/subs/469/header_586x192.jpg
+            # 4. shared.cloudflare.steamstatic.com/store_item_assets/steam/subs/469/header_586x192.jpg
+            # 5. shared.fastly.steamstatic.com/store_item_assets/steam/subs/469/header_586x192.jpg
+            # 6. cdn.akamai.steamstatic.com/steam/subs/469/header_586x192.jpg
+            # 7. cdn.cloudflare.steamstatic.com/steam/subs/469/header_586x192.jpg
+            # 8. cdn.fastly.steamstatic.com/steam/subs/469/header_586x192.jpg
+            # 9. media.steampowered.com/steam/subs/469/header_586x192.jpg
+            # 10. steamcdn-a.akamaihd.net/steam/subs/469/header_586x192.jpg
+            _UrlMatcher(re.compile(r"(shared\.(cdn\.queniuqe|st\.dl\.eccdnx|(akamai|cloudflare|fastly)\.steamstatic)"
+                                   r"\.com/store_item_assets/steam/subs/[0-9]{1,30}/header_586x192\.jpg)"
                                    r"|(((cdn\.(akamai|cloudflare|fastly)\.steamstatic|media\.steampowered)\.com"
                                    r"|steamcdn-a\.akamaihd\.net)"
                                    r"/steam/subs/[0-9]{1,30}/header_586x192\.jpg)")),
