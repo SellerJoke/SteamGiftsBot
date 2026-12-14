@@ -87,13 +87,8 @@ def _setup_logging():
     """配置日志"""
     config: dict[str, Any] = ConfigIO.load()
     log_config: dict[str, Any] = config.get("logging", {})
-    destinations: list[str] = log_config.get("destinations", [])
-    handlers = {
-        "console": logging.StreamHandler(sys.stdout),
-        "file": _DateTimeRotatingFileHandler(base_dir=os.path.join(ROOT_DIR, "log"), max_bytes=16 * 1024 * 1024,
-                                             backup_count=49, encoding="utf-8"),
-    }
-    handlers = [handlers[dest] for dest in destinations]
+    handlers = [_DateTimeRotatingFileHandler(base_dir=os.path.join(ROOT_DIR, "log"), max_bytes=16 * 1024 * 1024,
+                                             backup_count=49, encoding="utf-8")]
     # noinspection SpellCheckingInspection
     logging.basicConfig(level=log_config.get("level", "INFO"), handlers=handlers, datefmt="%Y-%m-%d %H:%M:%S",
                         format="%(asctime)s.%(msecs)03d %(levelname)-8s [%(filename)s:%(lineno)d] %(name)s: %(message)s")
