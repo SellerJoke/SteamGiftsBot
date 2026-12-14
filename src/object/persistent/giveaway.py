@@ -161,7 +161,8 @@ class Giveaway(IntPKMixin, AvailableMixin, UpdateTimestampMixin, Base):
         """
         # 注意，下面的判断使用or运算符连接。
         # 因为一个赠送要么关联一个Steam App，要么关联一个Steam Package，所以app和package中有且只有一个非None值
-        return (self.app is not None and self.app.fresh) or (self.package is not None and self.package.fresh)
+        return (self.app is not None and self.app.fresh) or \
+            (self.package is not None and self.package.fresh and self.package.review_fresh)
 
     @property
     def won_or_owned(self) -> bool:

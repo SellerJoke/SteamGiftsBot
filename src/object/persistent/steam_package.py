@@ -70,6 +70,15 @@ class SteamPackage(IntPKMixin, NameMixin, WonOrOwnedMixin, AvailableMixin, Updat
         return passed_time <= SteamPackage._UPDATE_INTERVAL if self.available else \
             passed_time <= SteamPackage._UPDATE_INTERVAL_WHEN_UNAVAILABLE
 
+    @property
+    def review_fresh(self) -> bool:
+        """
+        :return: Package内的应用评价信息是否在有效期内
+        """
+        if getattr(self, "apps", None):
+            return all(app.fresh for app in self.apps)
+        return False
+
 
 if __name__ == "__main__":
     pass

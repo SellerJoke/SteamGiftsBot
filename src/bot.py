@@ -231,8 +231,9 @@ class Bot:
         packages: dict[int, SteamPackage] = {package.id: package for package in packages}
         apps: dict[int, SteamApp] = {app.id: app for app in apps}
         for giveaway in giveaways:
-            if giveaway.package_id is not None and (giveaway.package is None or not giveaway.package.fresh):
-                package: SteamPackage | None = packages.get(giveaway.package_id) or giveaway.package
+            if giveaway.package_id is not None and \
+                    ((package := giveaway.package) is None or not package.fresh or not package.review_fresh):
+                package: SteamPackage | None = packages.get(giveaway.package_id) or package
                 if package is None:
                     Bot._LOGGER.error(f"未能装配Giveaway，找不到id为{giveaway.package_id}的package")
                     continue
