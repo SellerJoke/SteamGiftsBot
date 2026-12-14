@@ -26,7 +26,6 @@ from src.config.log import NamedLogger
 from src.const.path import ROOT_DIR
 from src.persistence.cookie_io import CookieIO
 from src.requests.header import Header
-from src.requests.util import is_steam_app_reviews_rate_limited
 from src.util.exceptions import PauseNeededException
 from src.util.file import create_file_if_not_exists
 from src.util.meta import ApiThrottle
@@ -37,10 +36,10 @@ class _NonBrowserClient(Client):
     _LOGGER: logging.Logger = NamedLogger()
     _PEM_PATH: Path = ROOT_DIR / "resources/temp/system_ca.pem"
     _CERTIFICATION_EXPIRATION: int = 24 * 60 * 60
-    _PAUSE_MINUTES_429: int = 10
+    _PAUSE_SECONDS_FREQUENCY_LIMITED: int = 10 * 60
     _PAUSE_SECONDS_502_503: int = 5
     _PAUSE_SECONDS_520: int = 60
-    _PAUSE_HOURS_521: int = 6  # 网站维护时暂停访问6小时
+    _PAUSE_SECONDS_521: int = 6 * 60 * 60  # 网站维护时暂停访问6小时
     _REQUEST_DELAY: int = 2
     _MAX_SLEEP_INTERVAL: int = 60 * 60
     _OCCASIONAL_EXCEPTION_PAUSE_SECONDS: int = 1
@@ -82,7 +81,7 @@ class _NonBrowserClient(Client):
                                            .limit(5 * 60, 200))
         event_hooks_tmp = {
             "request": [self._throttle, _NonBrowserClient._add_headers],
-            "response": [self._log_status_and_save_cookie],
+            "response": [self._log_status_and_save_cookies],
         }
         if event_hooks:
             event_hooks_tmp = {
@@ -223,7 +222,8 @@ class _NonBrowserClient(Client):
     def _add_headers(request: Request):
         request.headers.update(Header.specific_for(request))
 
-    def _log_status_and_save_cookie(self, response: Response):
+    def _log_status_and_save_cookies(self, response: Response):
+        logger: logging.Logger = _NonBrowserClient._LOGGER
         status_code = response.status_code
         url = response.url
         host = url.host
@@ -234,47 +234,41 @@ class _NonBrowserClient(Client):
         if response.is_success:
             CookieIO.save(super().cookies)
         elif status_code == 302:
-            _NonBrowserClient._LOGGER.info(f"{method_url_code} 重定向到{response.headers['location']}")
+            logger.info(f"{method_url_code} 重定向到{response.headers['Location']}")
         elif status_code == 403:
             if '<title>Just a moment...</title>' in response.text:
-                _NonBrowserClient._LOGGER.warning(f"{method_url_code} 访问被禁止，触发网站代理反爬机制{response_text}")
-            elif is_steam_app_reviews_rate_limited(response):
-                # 这里被网站限流但是不打印日志，因为将会在_SteamClient的请求方法中抛出异常并在Bot.work方法的异常捕获处打印日志
-                pass
+                logger.warning(f"{method_url_code} 访问被禁止，触发网站代理反爬机制{response_text}")
+            elif 'store.steampowered.com' in host and 'Access Denied' in response.text \
+                    and "You don't have permission to access " in response.text and " on this server." in response.text:
+                raise PauseNeededException(_NonBrowserClient._PAUSE_SECONDS_FREQUENCY_LIMITED,
+                                           f"访问{host}频率过高，已被网站禁止访问")
             else:
-                _NonBrowserClient._LOGGER.error(f"{method_url_code} 访问被禁止{response_text}")
+                logger.error(f"{method_url_code} 访问被禁止{response_text}")
         elif status_code == 429:
-            _NonBrowserClient._LOGGER.error(f"{method_url_code} 访问频率过高，已被网站禁止访问")
-            raise PauseNeededException(_NonBrowserClient._PAUSE_MINUTES_429 * 60,
+            raise PauseNeededException(_NonBrowserClient._PAUSE_SECONDS_FREQUENCY_LIMITED,
                                        f'访问{host}频率过高，已被网站禁止访问')
-        elif status_code == 502:
-            _NonBrowserClient._LOGGER \
-                .warning(f"{method_url_code} 休眠{_NonBrowserClient._PAUSE_SECONDS_502_503}秒{response_text}")
-            time.sleep(_NonBrowserClient._PAUSE_SECONDS_502_503)
-        elif status_code == 503:
-            _NonBrowserClient._LOGGER \
-                .warning(f"{method_url_code} 休眠{_NonBrowserClient._PAUSE_SECONDS_502_503}秒{response_text}")
+        elif status_code in (502, 503):
+            # 502: Bad Gateway 和 503: Service Unavailable都是本地反代请求失败返回的状态码
+            logger.warning(f"{method_url_code} 休眠{_NonBrowserClient._PAUSE_SECONDS_502_503}秒{response_text}")
             time.sleep(_NonBrowserClient._PAUSE_SECONDS_502_503)
         elif status_code == 520:
             soup = BeautifulSoup(response.content, "html.parser")
             message: Tag | None = soup.select_one("div.description")
             if message:
-                _NonBrowserClient._LOGGER.warning(f'{method_url_code} {message.text}')
-                time.sleep(_NonBrowserClient._PAUSE_SECONDS_520)
+                logger.warning(f'{method_url_code} {message.text}')
             else:
-                _NonBrowserClient._LOGGER.error(
-                    f"{method_url_code} 源站给Cloudflare返回了空的、未知或意外响应{response_text}")
+                logger.error(f"{method_url_code} 源站给Cloudflare返回了空的、未知或意外响应{response_text}")
+            time.sleep(_NonBrowserClient._PAUSE_SECONDS_520)
         elif status_code == 521:
             soup = BeautifulSoup(response.content, "html.parser")
             message: Tag | None = soup.select_one("div.description")
             if message:
-                _NonBrowserClient._LOGGER.warning(f'{method_url_code} {message.text}')
+                logger.warning(f'{method_url_code} {message.text}')
             else:
-                _NonBrowserClient._LOGGER.error(
-                    f"{method_url_code} 源站给Cloudflare返回了空的、未知或意外响应{response_text}")
-            raise PauseNeededException(_NonBrowserClient._PAUSE_HOURS_521 * 60 * 60, f'{host}网站维护中')
+                logger.error(f"{method_url_code} 源站给Cloudflare返回了空的、未知或意外响应{response_text}")
+            raise PauseNeededException(_NonBrowserClient._PAUSE_SECONDS_521, f'{host}网站维护中')
         else:
-            _NonBrowserClient._LOGGER.error(f"{method_url_code}{response_text}")
+            logger.error(f"{method_url_code}{response_text}")
 
     @classmethod
     def _refresh_ca(cls) -> bool:
